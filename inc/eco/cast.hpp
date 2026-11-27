@@ -19,6 +19,7 @@
 #include <eco/cast/cast_double.hpp>
 #include <eco/cast/cast_integer.hpp>
 #include <string>
+#include <type_traits>
 
 
 eco_namespace(eco);
@@ -123,11 +124,16 @@ public:
 		integer_to_string().format(base, width, hold).cast(v, result);
 	}
 
-	inline c_str(float v, int prec, eco::bool_t sicentific, eco::bool_t percent)
+	template<typename float_t,
+		typename std::enable_if<
+			std::is_floating_point<float_t>::value, int>::type = 0>
+	inline c_str(float_t v, int prec,
+		eco::bool_t sicentific = false, eco::bool_t percent = false)
 	{
-	}
-	inline c_str(double v, int prec, eco::bool_t sicentific, eco::bool_t percent)
-	{
+		// TODO(design): build the text through double_to_string and store it
+		// in the new double_result buffer; the current 36-byte result cannot
+		// hold fixed-point output. See cast_double.hpp redesign plan.
+		(void)v; (void)prec; (void)sicentific; (void)percent;
 	}
 	
 private:
@@ -150,23 +156,19 @@ inline const char* cast(
 }
 
 // cast integer to string
-template<typename int_t>
+template<typename int_t,
+    typename std::enable_if<std::is_integral<int_t>::value, int>::type = 0>
 inline std::string cast(int_t v, uint8_t width = 0, char hold = ' ')
 {
-	static_assert(std::is_integral_v<int_t> && sizeof(int_t) >= 4,
-        "int_t must be a 32-bit or 64-bit integer type");
 	eco::c_str s(v, 10, width, hold);
 	return std::string(s, s.size());
 }
 
 // cast float to string
-template<typename float_t>
+template<typename float_t,
+    typename std::enable_if<std::is_floating_point<float_t>::value, int>::type = 0>
 inline std::string cast(float_t v, int precision = -1, bool_t percent = false)
 {
-	static_assert(
-        std::is_floating_point_v<float_t>,
-        "float_t must be a floating-point type (float or double)"
-    );
 	eco::c_str s(v, precision, percent);
 	return std::string(s, s.size());
 }

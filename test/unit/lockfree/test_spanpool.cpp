@@ -50,7 +50,7 @@ TEST_F(spanpool, spanlist)
     for (uint32_t page = 1; page <= 512; page++)
     {
         eco::lockfree::spanlist* splist = spanpool.spanlist_find(page);
-        uint32_t index = eco::count_highest_bit_ge(page) - 1;
+        uint32_t index = eco::chbll_ge(page) - 1;
         if (index > 7) { index = 7; }
         EXPECT_EQ(splist->index(), index);
         EXPECT_GE(splist->pages(), page);

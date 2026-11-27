@@ -18,21 +18,24 @@
 *******************************************************************************/
 #include <eco/prec.hpp>
 #include <stdint.h>
+#include <string.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 
 eco_namespace(eco)
 ////////////////////////////////////////////////////////////////////////////////
-template<typename type_in, typename type_out>
-struct union_memory
+// reinterpret the memory of a value as another type of the same size, it is
+// the way without undefined behavior, and compiler folds memcpy into a move.
+template<typename type_out, typename type_in>
+inline type_out bit_cast(const type_in& in)
 {
-	union
-	{
-		type_in		in;
-		type_out 	out;
-	} u;
-
-	inline union_memory(type_in in) {}
-};
+	static_assert(sizeof(type_out) == sizeof(type_in), "size must be equal");
+	type_out out;
+	memcpy(&out, &in, sizeof(out));
+	return out;
+}
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -49,7 +52,7 @@ template<> struct ieee_754<float>
     // = 2 ^ (bits_e - 1) - 1, so exponent in (-126, 127)
     static const int32_t  bias_e    = 127;
     // = bias_e + bits_f
-    static const int32_t  bias_all  = 149;
+    static const int32_t  bias_all  = 150;
     static const uint64_t hide_f    = (uint64_t(1) << bits_f); 
 };
 
@@ -84,13 +87,13 @@ struct ieee_754_value
     
     inline ieee_754_value(float_t v)
     {
-        eco::union_memory<double, typename ieee_754_t::uint_t> um(v);
-        // get sign and remove sign
-        this->s = ((um.u.out >> (ieee_754_t::bits - 1)) > 0);
-        um.u.out = ((um.u.out << 1) >> 1);
-        // get exponent and significand
-        this->f = (um.u.out << ieee_754_t::bits_e + 1);
-        this->e = (um.u.out >> ieee_754_t::bits_f);
+        typedef typename ieee_754_t::uint_t uint_t;
+        const uint_t bits = eco::bit_cast<uint_t>(v);
+        // sign | exponent | significand
+        this->s = static_cast<int32_t>(bits >> (ieee_754_t::bits - 1));
+        this->e = static_cast<int32_t>(
+            (bits >> ieee_754_t::bits_f) & ((1u << ieee_754_t::bits_e) - 1));
+        this->f = bits & (ieee_754_t::hide_f - 1);
     }
 
     inline bool_t zero() const
@@ -150,56 +153,59 @@ inline eco::bool_t signed_int()
 {
     return static_cast<int_t>(-1) < 0;
 }
-inline eco::bool_t big_endian()
-{
-	eco::union_memory<uint32_t, char[4]> um(1);
-	return um.u.out[0] == 1;
-}
 inline eco::bool_t little_endian()
 {
-	return !big_endian();
+	// the lowest byte is stored first.
+	const uint16_t v = 1;
+	return *reinterpret_cast<const uint8_t*>(&v) == 1;
 }
-inline uint32_t to_base_shift(uint32_t base)
+inline eco::bool_t big_endian()
 {
-	uint32_t shift = 1;
-	if (base < 2 || (base & (base - 1)) != 0) { return 0; }
-	for (; base > 2; base >>= 1, ++shift) {}
-	return shift;
+	return !little_endian();
 }
-inline uint32_t count_highest_bit(uint64_t n)
+// floor(log2(n)): index of the highest bit in long long, n must not be 0.
+inline uint32_t log2ll(uint64_t n)
 {
-    // binary search method
-    uint32_t pos = 0;
-    if (n == 0)         { return pos; }
-    if (n & 0xFFFFFFFF00000000) { pos += 32; n >>= 32; }
-    if (n & 0xFFFF0000) { pos += 16; n >>= 16; }
-    if (n & 0xFF00)     { pos += 8;  n >>= 8;  }
-    if (n & 0xF0)       { pos += 4;  n >>= 4;  }
-    if (n & 0b1100)     { pos += 2;  n >>= 2;  }
-    if (n & 0b10)       { pos += 2;  return pos;  }
-    return pos += 1;    // 0b01
-}
-inline uint32_t clzll(uint64_t n)
-{
-    if (n == 0) { return 64; }
-#if (defined(__GNUC__) && __GNUC__ >= 4)
-    return static_cast<uint32_t>(__builtin_clzll(n));
-#elif defined(_WIN64)
-    uint32_t r = 0;
+#if defined(__GNUC__)
+    // "63 ^ clz" is folded into one "bsr" instruction.
+    return 63u ^ static_cast<uint32_t>(__builtin_clzll(n));
+#elif defined(_MSC_VER) && defined(_WIN64)
+    unsigned long r = 0;
     _BitScanReverse64(&r, n);
-    return 63 - r;
-#elif defined(_WIN32)
-    uint32_t r = 0;
-    if (_BitScanReverse(&r, static_cast<uint32_t>(n >> 32))) { return 31 - r; }
-    _BitScanReverse(&r, static_cast<uint32_t>(n & 0xFFFFFFFF));
-    return 63 - r;
+    return static_cast<uint32_t>(r);
+#elif defined(_MSC_VER)
+    unsigned long r = 0;
+    if (_BitScanReverse(&r, static_cast<unsigned long>(n >> 32)))
+    {
+        return static_cast<uint32_t>(r) + 32;
+    }
+    _BitScanReverse(&r, static_cast<unsigned long>(n));
+    return static_cast<uint32_t>(r);
 #else
-    return 63 - count_highest_bit(n);
+    // binary search method
+    uint32_t r = 0;
+    if (n >> 32) { r += 32; n >>= 32; }
+    if (n >> 16) { r += 16; n >>= 16; }
+    if (n >> 8)  { r += 8;  n >>= 8;  }
+    if (n >> 4)  { r += 4;  n >>= 4;  }
+    if (n >> 2)  { r += 2;  n >>= 2;  }
+    return r + static_cast<uint32_t>(n >> 1);
 #endif
 }
+// count leading zeros in long long: clzll(0) = 64.
+inline uint32_t clzll(uint64_t n)
+{
+    return (n == 0) ? 64u : 63u - log2ll(n);
+}
+// count highest bit in long long: the bits of n, chbll(0) = 0.
 inline uint32_t chbll(uint64_t n)
 {
-    return 64u - clzll(n);
+    return (n == 0) ? 0u : log2ll(n) + 1u;
+}
+// base = 2^shift: return shift, or 0 if base isn't a power of two (or < 2).
+inline uint32_t to_base_shift(uint32_t base)
+{
+	return (base < 2 || (base & (base - 1)) != 0) ? 0u : log2ll(base);
 }
 inline eco::bool_t power_of_two(uint64_t align)
 {
@@ -220,17 +226,70 @@ inline uint32_t align_power_of_two(uint32_t align)
     if (align <= min_align) { return min_align; }
     if (align >= max_align) { return max_align; }
 
-    // count_highest_bit
-    uint32_t pos = 0;
-    if (align & 0b11110000) { pos += 4; align >>= 4; }
-    if (align & 0b1100)     { pos += 2; align >>= 2; }
-    if (align & 0b10)       { return 1 << (pos + 2); }
-    return 1 << (pos + 1);
+    // the next power of two
+    return 1u << chbll(align);
 }
-inline uint32_t count_highest_bit_ge(uint32_t value)
+inline uint32_t chbll_ge(uint32_t value)
 {
-    return power_of_two(value) ? count_highest_bit(value)
-        : count_highest_bit(value) + 1; 
+    return power_of_two(value) ? chbll(value) : chbll(value) + 1; 
+}
+////////////////////////////////////////////////////////////////////////////////
+// 10^n in long long, n in [0, 19].
+inline uint64_t pow10ll(uint32_t n)
+{
+    static const uint64_t table[] = {
+        1ULL,
+        10ULL,
+        100ULL,
+        1000ULL,
+        10000ULL,
+        100000ULL,
+        1000000ULL,
+        10000000ULL,
+        100000000ULL,
+        1000000000ULL,
+        10000000000ULL,
+        100000000000ULL,
+        1000000000000ULL,
+        10000000000000ULL,
+        100000000000000ULL,
+        1000000000000000ULL,
+        10000000000000000ULL,
+        100000000000000000ULL,
+        1000000000000000000ULL,
+        10000000000000000000ULL };
+    return table[n];
+}
+// count decimal digits: 0 -> 1, 9 -> 1, 10 -> 2, UINT32_MAX -> 10. One table
+// lookup and one add, no branch. idea: https://lemire.me/blog/2021/06/03/
+// computing-the-number-of-digits-of-an-integer-even-faster
+// v has "i + 1" bits, and "d - 1" or "d" digits: table[i] = (d << 32) -
+// 10^(d-1), the add carries into the high 32 bits only if v >= 10^(d-1).
+inline uint32_t decimal_digits(uint32_t v)
+{
+    static const uint64_t table[32] = {
+        4294967296ull,  4294967296ull,  4294967296ull,  8589934582ull,
+        8589934592ull,  8589934592ull,  12884901788ull, 12884901888ull,
+        12884901888ull, 17179868184ull, 17179869184ull, 17179869184ull,
+        17179869184ull, 21474826480ull, 21474836480ull, 21474836480ull,
+        25769703776ull, 25769803776ull, 25769803776ull, 30063771072ull,
+        30064771072ull, 30064771072ull, 30064771072ull, 34349738368ull,
+        34359738368ull, 34359738368ull, 38554705664ull, 38654705664ull,
+        38654705664ull, 41949672960ull, 42949672960ull, 42949672960ull };
+    return static_cast<uint32_t>((v + table[log2ll(v | 1)]) >> 32);
+}
+// count decimal digits: 0 -> 1, 9 -> 1, 10 -> 2, UINT64_MAX -> 20. The trick
+// of uint32_t needs an add of more than 64 bits here, so it is one multiply
+// and one compare, no branch.
+inline uint32_t decimal_digits(uint64_t v)
+{
+    // t = floor(bits * log10(2)), log10(2) ~= 1233 / 4096, exact for bits <=
+    // 64; "v | 1" is only used here, so that "bsr" works in place and has no
+    // false dependency on another register.
+    const uint64_t x = v | 1;
+    const uint32_t t = ((log2ll(x) + 1) * 1233u) >> 12;
+    // v has t or t + 1 digits.
+    return t + static_cast<uint32_t>(x >= pow10ll(t));
 }
 
 
@@ -238,26 +297,19 @@ inline uint32_t count_highest_bit_ge(uint32_t value)
 // double
 inline eco::bool_t sign(double v)
 {
-	eco::union_memory<double, uint64_t> um(v);
-	return (um.u.out >> 63) != 0;
+	return (eco::bit_cast<uint64_t>(v) >> 63) != 0;
 }
 
 inline eco::bool_t inf(double v)
 {
-	eco::union_memory<double, uint64_t> um(v);
-	// get exponent and significand
-	uint32_t e = (um.u.out << 1) >> (52 + 1);
-	uint64_t f = (um.u.out << 12);
-	return (e == (uint64_t(1) << 11) - 1) && f == 0;
+	// exponent is all 1 and significand is 0; the sign is shifted out.
+	return (eco::bit_cast<uint64_t>(v) << 1) == (uint64_t(0x7FF) << 53);
 }
 
 inline eco::bool_t nan(double v)
 {
-	eco::union_memory<double, uint64_t> um(v);
-	// get exponent and significand
-	uint64_t e = (um.u.out << 1) >> (52 + 1);
-	uint64_t f = (um.u.out << 12);
-	return (e == (uint64_t(1) << 11) - 1) && f != 0;
+	// exponent is all 1 and significand isn't 0.
+	return (eco::bit_cast<uint64_t>(v) << 1) > (uint64_t(0x7FF) << 53);
 }
 
 

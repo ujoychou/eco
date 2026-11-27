@@ -13,7 +13,7 @@
     "debug.allowBreakpointsEverywhere": true,
     "terminal.integrated.defaultProfile.windows": "Git Bash",
     "hediet.vscode-drawio.resizeImages": null,
-    "workbench.colorTheme": "Default Dark+",
+    "workbench.colorTheme": "Visual Studio Dark",
     "workbench.sideBar.location": "right",
     "workbench.activityBar.orientation": "vertical",
     
@@ -37,5 +37,6 @@
         "string_view": "cpp",
         "span": "cpp",
         "fstream": "cpp"
-    }
+    },
+    "cmake.sourceDirectory": "/home/ujoy/space/eco/src/plugin.bak"
 }

@@ -34,8 +34,9 @@
 #   define eco_clang
 #elif defined (__GNUC__)
 #   define eco_gnuc
+#elif defined (_MSC_VER)
+#   define eco_msvc
 #endif
-
 
 ////////////////////////////////////////////////////////////////////////////////
 #if defined(eco_gnuc) || defined(eco_clang)
@@ -44,6 +45,19 @@
 #else
 #  define eco_likely(x)     (x)
 #  define eco_unlikely(x)   (x)
+#endif
+
+// inline hint: "must inline" for the thin hot wrapper, "never inline" for the
+// heavy kernel or the cold path.
+#if defined(eco_gnuc) || defined(eco_clang)
+#  define eco_inline_force  inline __attribute__((always_inline))
+#  define eco_inline_never  __attribute__((noinline))
+#elif defined(eco_msvc)
+#  define eco_inline_force  __forceinline
+#  define eco_inline_never  __declspec(noinline)
+#else
+#  define eco_inline_force  inline
+#  define eco_inline_never
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
