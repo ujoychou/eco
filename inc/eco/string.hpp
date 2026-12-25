@@ -18,7 +18,7 @@
 *******************************************************************************/
 #include <eco/string/string_c.hpp>
 #include <eco/string/string_view.hpp>
-#include <eco/string/string_entry.hpp>
+#include <eco/string/string_input.hpp>
 #include <eco/string/stream.hpp>
 #include <eco/string/format.hpp>
 
@@ -32,7 +32,7 @@ inline int compare_version(const char* s1, const char* s2)
 	uint32_t v2 = 0;
 	uint32_t pos1 = find_first(s1, '.');
 	uint32_t pos2 = find_first(s2, '.');
-	while (pos1 != eco::U32_1 && pos2 != eco::U32_1)
+	while (pos1 != eco::npos && pos2 != eco::npos)
 	{
 		v1 = eco::cast<uint32_t>(eco::string_view(s1, pos1));
 		v2 = eco::cast<uint32_t>(eco::string_view(s2, pos1));
@@ -43,7 +43,7 @@ inline int compare_version(const char* s1, const char* s2)
 		pos2 = find_first(s2, '.');
 	}
 	return v1 < v2 ? -1 : (v1 > v2 ? 1 : 
-		(pos1 == pos2 ? 0 : pos1 == eco::U32_1 ? -1 : 1));
+		(pos1 == pos2 ? 0 : pos1 == eco::npos ? -1 : 1));
 }
 
 
@@ -121,6 +121,7 @@ public:
 
 
 ////////////////////////////////////////////////////////////////////////////////
+// adapt for buffer with append(), exp: std::string.
 template<typename buffer_t>
 class input
 	: public eco::stream_t<eco::input<buffer_t>>

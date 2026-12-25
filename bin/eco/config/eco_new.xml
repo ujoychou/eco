@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <eco>
   <logger>
-    <sink type="file" level="1,debug;2,info" path="./log/" file="elog_time%_pc%_pid%.log" roll_size="10m"/>
+    <sink type="file" level="info" path="./log/" file="elog_time%_pc%_pid%.log" roll_size="10m"/>
     <sink type="console" level="info"/>
     <sink type="monitor" level="debug"/>
     <cache cache_size="4m" entry_size="1k"/>
     <async enable="true"/>
-    <format aspect="true"/>
+    <format aspect="true" level="1:debug;2:info ;" mode="msg::;req--;rsp==;pub<<;sub>>;"/>
     <modula name="trader;market;target;settle;riskctrl"/>
   </logger>
   <except>
-    <cache entry_size="64b"/>
+    <cache size="64b"/>
+    <entry>
+      <e1001 message="Divisor cannot be zero: {}/{}"/>
+      <e1002 message="[sql error #{}]: {}"/>
+    </entry>
   </except>
-  <import>eco.xml</import>
+  <import>eco.except.xml</import>
+  <import>eco.user.xml</import>
 </eco>

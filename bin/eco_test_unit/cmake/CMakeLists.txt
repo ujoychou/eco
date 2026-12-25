@@ -16,24 +16,27 @@ set(CAST_TEST_FILES
     ${PRJ_DIR}/test/unit/cast/test_integer_to_string.cpp
     ${PRJ_DIR}/test/unit/cast/test_string_to_integer.cpp
     ${PRJ_DIR}/test/unit/cast/test_ryu_migration.cpp
+    ${PRJ_DIR}/test/unit/cast/test_zmij_migration.cpp
     ${PRJ_DIR}/test/unit/cast/test_double_to_string.cpp
     ${PRJ_DIR}/test/unit/cast/test_string_to_double.cpp
     ${PRJ_DIR}/test/unit/cast/test_cast_perf.cpp
     ${PRJ_DIR}/test/unit/cast/ryu_64.cc
     ${PRJ_DIR}/test/unit/cast/ryu/ref_d2d.c
-    ${PRJ_DIR}/test/unit/cast/ryu/ref_f2d.c)
+    ${PRJ_DIR}/test/unit/cast/ryu/ref_f2d.c
+    ${PRJ_DIR}/test/unit/cast/zmij/zmij.cc)
 
 # src files
 set(SRC_FILES
     ${CAST_TEST_FILES}
     ${PRJ_DIR}/src/log/config.cpp
-    #${PRJ_DIR}/src/log/log.cpp
+    ${PRJ_DIR}/src/log/log.cpp
+    ${PRJ_DIR}/src/except.cpp
     ${PRJ_DIR}/test/unit/test_elog.cpp
     ${PRJ_DIR}/src/thread.cpp
-    ${PRJ_DIR}/src/rtti.cpp
-    ${PRJ_DIR}/src/plugin.cpp
-    ${PRJ_DIR}/test/unit/plugin/plugin_logger.cpp
-    ${PRJ_DIR}/test/unit/plugin/test_plugin.cpp
+    ${PRJ_DIR}/src/rtt.cpp
+    #${PRJ_DIR}/src/plugin.cpp
+    #${PRJ_DIR}/test/unit/plugin/plugin_logger.cpp
+    #${PRJ_DIR}/test/unit/plugin/test_plugin.cpp
     ${PRJ_DIR}/test/unit/lockfree/test_queue.cpp
     ${PRJ_DIR}/test/unit/sync/test_spinlock.cpp
     ${PRJ_DIR}/test/unit/test_except.cpp
@@ -72,13 +75,17 @@ include(${PRJ_DIR}/inc/eco/pak/cmake/c++.cmake)
 #   eco_test_cast --gtest_filter=cast_perf.*        performance only
 #   eco_test_cast --gtest_also_run_disabled_tests --gtest_filter=*exhaustive*
 #   ECO_TEST_SCALE=10 eco_test_cast                 10 times of random numbers
-add_executable(eco_test_cast ${CAST_TEST_FILES})
-target_include_directories(eco_test_cast PRIVATE
-    ${PRJ_DIR}/inc
-    ${PRJ_DIR}/test/unit/cast
-    ${PRJ_DIR}/test/unit/cast/ryu)
-target_link_libraries(eco_test_cast PRIVATE
-    GTest::gtest
-    GTest::gtest_main)
-set_target_properties(eco_test_cast PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${BIN_DIR})
+#   eco_test_cast_ryu                               the same tests, eco_ryu
+foreach(CAST_TARGET eco_test_cast eco_test_cast_ryu)
+    add_executable(${CAST_TARGET} ${CAST_TEST_FILES})
+    target_include_directories(${CAST_TARGET} PRIVATE
+        ${PRJ_DIR}/inc
+        ${PRJ_DIR}/test/unit/cast
+        ${PRJ_DIR}/test/unit/cast/ryu)
+    target_link_libraries(${CAST_TARGET} PRIVATE
+        GTest::gtest
+        GTest::gtest_main)
+    set_target_properties(${CAST_TARGET} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${BIN_DIR})
+endforeach()
+target_compile_definitions(eco_test_cast_ryu PRIVATE eco_ryu)

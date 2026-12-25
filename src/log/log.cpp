@@ -2,17 +2,20 @@
 ////////////////////////////////////////////////////////////////////////////////
 #include <memory>
 #include <vector>
+#include <except.hpp>
+#include <logger.hpp>
 
 
 eco_namespace(eco);
 eco_namespace(log);
 ////////////////////////////////////////////////////////////////////////////////
-class elog::impl
+class implement
 {
 public:
     eco::log::config        m_config;
     eco::string_view        m_modula_name[32];
     uint16_t                m_modula_level[32] = { 1 };
+    std::vector<eco::log::logger::ptr> m_loggers;
 
 public:
     static inline const char* level_name(int l)
@@ -30,116 +33,85 @@ public:
         return "none ";
     }
 
-    inline const char* modula_name(int l)
+    static inline const char* mode_name(int v)
     {
-        int m = eco::log::level_modula(l);
-        return m_modula_name[m].c_str();
-    }
-
-    static inline const char* file_name(const char* name, int nth)
-    {
+        switch (v)
+        {
+        case eco::log::msg: return "::";
+        case eco::log::req: return "--";
+        case eco::log::rsp: return "==";
+        case eco::log::pub: return "<<";
+        case eco::log::sub: return ">>";
+        default: break;
+        }
         return "";
     }
 
-    static inline eco::bool_t level_match(int level, int setting)
+    inline eco::bool_t level_match(eco::log::level l)
     {
-        return (setting & level) == level;
+        int mm = eco::log::level_modula(l);
+        int ll = eco::log::level_level(l);
+        return mm <= modula_max && ll >= m_modula_level[mm];
+    }
+
+    inline const char* modula_name(int l)
+    {
+        int m = eco::log::level_modula(l);
+        eco::string_view& view = m_modula_name[m];
+        return view.null() ? m_modula_name[0].c_str() : view.c_str();
+    }
+
+    inline void modula(int modula, const char* name)
+    {
+        if (modula >= 0 && modula <= eco::log::modula_max)
+        {
+            m_modula_name[modula] = eco::string_view(name);
+        }
     }
 };
-static eco::log::elog::impl& impl()
-{
-    static eco::log::elog::impl inst;
-    return inst;
-}
+static eco::log::implement impl;
 
 
 ////////////////////////////////////////////////////////////////////////////////
-void elog::start(const eco::log::config& conf)
+void start(const eco::log::config& conf)
 {
     // entry cache
     uint32_t size = eco::align_up(conf.entry_size(), 8);
     uint32_t count = conf.cache_size() / size;
     //eco::cache::init_logs(size, count);
-    impl().m_config = conf;
+    impl.m_config = conf;
+
+    // create eco logger
+    auto obj = eco::rtt::type::create<eco::log::logger>("eco_logger");
+    if (obj) { impl.m_loggers.push_back(obj); }
 }
 
 
-// time (thread) [level] (chain) <module.aspect> mode @user message {pos} #error
-////////////////////////////////////////////////////////////////////////////////
-void format(eco::log::message& msg)
-{    
-    // "time (thread) [level] (chain)"
-    eco::string_entry entry;// = eco::cache::entry_borrow_log();
-    //eco::input<eco::log::entry> input(entry);
-    //input << msg->time.stamp(eco::datetime::iso_m) << ' ';
-    //entry << eco::group(msg->thread) << ' ';
-    entry << eco::square(eco::log::level_name(eco::log::level_level(msg.level))) << ' ';
-    entry << eco::group(msg->chain) << ' ';
-
-    // <module.aspect>
-    const char* modula = impl::modular_name(impl::modula(msg.level));
-    if (modula == 0) { modula = impl().modula_name[modula_all].data(); }
-    if (modula || msg.aspect)
-    {
-        input << '<';
-        if (modula) { input << modula; }
-        if (modula && msg.aspect) { input << '.'; }
-        if (msg.aspect) { input << msg.aspect; }
-        input << "> ";
-    }
-
-    // mode @user
-    input << impl().mode_name(msg.mode) << ' ';
-    input << '@' << msg.user << ' ';
-}
-
-
+// time (thread) [level] (chain) <modula.aspect> mode @user message {pos} #{err}
 ////////////////////////////////////////////////////////////////////////////////
 void output(eco::log::message& msg)
 {
-    eco::input<eco::log::entry> input(msg.entry);
-
-    // {pos} = {file:line}
-    if (impl::level_match(msg.level, impl().config.level_with_pos))
+    msg.modula_cache = impl.modula_name(msg.modula());
+    for (auto& logger : impl.m_loggers)
     {
-        input << '{' << eco::log::filename(msg.file, 2);
-        input << ':' << msg.line << '}';
-    }
-    // #error
-    if (msg.error) { input << '#' << msg.error; }
-
-    // async
-    if (impl().config.async)
-    {
-        impl().async_queue.push(msg.entry);
-    }
-    else
-    {
-        impl().output(msg.entry);
+        logger->output(msg);
     }
 }
-
-
-////////////////////////////////////////////////////////////////////////////////
-void modula(const char* name)
+void output(eco::except_data& except)
 {
-    impl().modula_name[modula_all] = eco::string_view(name);
-}
-void modula(int id, const char* name)
-{
-    if (id >= 0 && id <= eco::log::modula_max)
+    except.logs.modula_cache = impl.modula_name(except.logs.modula());
+    for (auto& logger : impl.m_loggers)
     {
-        impl().modula_name[id] = eco::string_view(name);
+        logger->output(except);
     }
 }
-
-
-////////////////////////////////////////////////////////////////////////////////
+void modula(int modula, const char* name)
+{
+    impl.modula(modula, name);
+}
 eco::bool_t level_match(eco::log::level l)
 {
-    int m = eco::log::modula_of_level(l);
-    l = eco::log::level_of_level(l);
-    return m <= modula_max && impl::level_match(l, impl().modula_level[m]);
+    return impl.level_match(l);
 }
 
 

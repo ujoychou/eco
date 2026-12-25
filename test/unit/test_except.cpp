@@ -10,18 +10,17 @@ float   ARGS_2 = 232.125;
 double  ARGS_3 = 233.5674;
 const char* ARGS_4 = "string-x";
 const char* ARGS = "1;231;232.13;233.567";
-const char* DIVISOR_PRINTF = "Divisor cannot be zero: %d/%d";
+const char* DIVISOR_FORMAT = "Divisor cannot be zero: {}/{}";
 const char* DIVISOR_WHAT = "Divisor cannot be zero: 10/0";
 const int   USER_EC = 8021;
 const char* USER_NAME = "zhangsan";
-const char* USER_PRINTF = "[%s] not exist = ";
+const char* USER_FORMAT = "[{}] not exist = {}";
 const char* USER_WHAT = "[zhangsan] not exist = 8021";
 const char* USER_PASS = "abc123abc456";
 const int   SQL_EC = 8023;
 const char* SQL_QUERY = "select * from user where id = 1";
 const char* SQL_WHAT = "[sql error #8023]: select * from user where id = 1";
-const char* SQL_PRINTF = "[sql error #%d]: ";
-const char* SQL_FORMAT = "[sql error #{}]: ";
+const char* SQL_FORMAT = "[sql error #{}]: {}";
 ////////////////////////////////////////////////////////////////////////////////
 class test_except : public ::testing::Test
 {
@@ -48,21 +47,21 @@ public:
 public:
     inline int div(int a, int b)
     {
-        eco_except(error, E1001, !b, INT32_MIN).printf(DIVISOR_PRINTF, a, b);
+        eco_except(E1001, error, !b, INT32_MIN).format(DIVISOR_FORMAT, a, b);
         return a / b;
     }
 
     inline int div_throw(int a, int b)
     {
-        eco_throw(error, E1001, !b).printf(DIVISOR_PRINTF, a, b);
+        eco_throw(E1001, error, !b).format(DIVISOR_FORMAT, a, b);
         return a / b;
     }
 
 public:
     inline std::string query_password(const std::string& user, int m)
     {
-        eco_except(error, E2003, m == 3, std::string())
-            .printf(SQL_PRINTF, SQL_EC) << SQL_QUERY;
+        eco_except(E2003, error, m == 3, std::string())
+            .format(SQL_FORMAT, SQL_EC) << SQL_QUERY;
         return m == 4 ? "" : USER_PASS;
     }
 
@@ -70,12 +69,12 @@ public:
         const std::string& user,
         const std::string& pass, int m)
     {
-        eco_except(info, E2001, m == 1).args(user)
-            .printf(USER_PRINTF, user.c_str());
-        eco_except(info, E2002, m == 2);
+        eco_except(E2001, info, m == 1).args(user)
+            .format(USER_FORMAT, user.c_str());
+        eco_except(E2002, info, m == 2);
         std::string pass_query = query_password(user, m);
-        eco_except(error, E2004, pass_query.empty());
-        eco_except(info, E2010, pass_query != pass && m == 10);
+        eco_except(E2004, error, pass_query.empty());
+        eco_except(E2010, info, pass_query != pass && m == 10);
         return true;
     }
 };
@@ -86,18 +85,18 @@ public:
 TEST_F(test_except, format)
 {
     // eco::printf
-    eco_except(info, E1001).printf(USER_PRINTF, USER_NAME) << USER_EC;
-    EXPECT_EQ(eco::except::this_except().id(), E1001);
-    EXPECT_STREQ(eco::except::this_except().what(), USER_WHAT);
+    eco_except(E1001, info).format(USER_FORMAT, USER_NAME, USER_EC);
+    EXPECT_EQ(eco::except().id(), E1001);
+    EXPECT_STREQ(eco::except().what(), USER_WHAT);
     // eco::format
-    eco_except(error, E1002).format(SQL_FORMAT, SQL_EC) << SQL_QUERY;
-    EXPECT_EQ(eco::except::this_except().id(), E1002);
-    EXPECT_TRUE(eco::except::this_except().what() == SQL_WHAT);
+    eco_except(E1002).format(SQL_FORMAT, SQL_EC) << SQL_QUERY;
+    EXPECT_EQ(eco::except().id(), E1002);
+    EXPECT_TRUE(eco::except().what() == SQL_WHAT);
     // eco::args
-    eco_except(info, E1003).args(ARGS_0).args(ARGS_1).args(ARGS_2)
+    eco_except(E1003, info).args(ARGS_0).args(ARGS_1).args(ARGS_2)
         .args(ARGS_3);
-    EXPECT_EQ(eco::except::this_except().id(), E1003);
-    EXPECT_TRUE(eco::except::this_except().args() == ARGS);
+    EXPECT_EQ(eco::except().id(), E1003);
+    EXPECT_TRUE(eco::except().args() == ARGS);
 }
 
 
@@ -105,9 +104,9 @@ TEST_F(test_except, format)
 TEST_F(test_except, logs)
 {
     // eco_error: printf style
-    eco_except(debug, E1001).printf(USER_PRINTF, USER_NAME) << USER_EC;
-    EXPECT_EQ(eco::except::this_except().id(), E1001);
-    EXPECT_TRUE(eco::except::this_except().what() == std::string());
+    eco_except(E1001, debug).format(USER_FORMAT, USER_NAME, USER_EC);
+    EXPECT_EQ(eco::except().id(), E1001);
+    EXPECT_TRUE(eco::except().what() == std::string());
 }
 
 
@@ -165,7 +164,7 @@ TEST_F(test_except, login)
     // * 系统错误：期货合约不存在，无法委托下单。（eco::error）
     
     eco::bool_t result = login(USER_NAME, USER_PASS, 1);
-    eco::except except = eco::except::this_except();
+    eco::except except;
     EXPECT_FALSE(result);
     EXPECT_EQ(except.id(), E2001);
     EXPECT_EQ(except.what(), USER_WHAT);

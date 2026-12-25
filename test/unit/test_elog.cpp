@@ -43,7 +43,7 @@ public:
 
         // each: interval
         eco_log(debug, 3, 1).format("a=% < b=%") % a % b;
-        eco_log(debug, 3, 1).printf("a=%d < b=%d", a, b);
+        eco_log(debug, 3, 1).format("a=%d < b=%d", a, b);
         eco_log(debug, 3, 1) << "a=" << a << " < b=" << b;
         eco_log(debug, 3, 1);
 
@@ -101,11 +101,11 @@ TEST_F(test_elog, elog)
 
 ////////////////////////////////////////////////////////////////////////////////
 // 金融系统：交易/行情/合约/结算/风控
-#define trader_log(level, ...)    eco_log_modula(1, level, ##__VA_ARGS__)
-#define market_log(level, ...)    eco_log_modula(2, level, ##__VA_ARGS__)
-#define target_log(level, ...)    eco_log_modula(3, level, ##__VA_ARGS__)
-#define settle_log(level, ...)    eco_log_modula(4, level, ##__VA_ARGS__)
-#define riskctrl_log(level, ...)  eco_log_modula(5, level, ##__VA_ARGS__)
+#define trader_log(level, ...)  eco_log_modula(1, level, ##__VA_ARGS__)
+#define market_log(level, ...)  eco_log_modula(2, level, ##__VA_ARGS__)
+#define target_log(level, ...)  eco_log_modula(3, level, ##__VA_ARGS__)
+#define settle_log(level, ...)  eco_log_modula(4, level, ##__VA_ARGS__)
+#define riskcl_log(level, ...)  eco_log_modula(5, level, ##__VA_ARGS__)
 ////////////////////////////////////////////////////////////////////////////////
 TEST_F(test_elog, modula)
 {
@@ -113,8 +113,6 @@ TEST_F(test_elog, modula)
     trader_log(debug).mode(eco::log::req) << "buy 100 shares of AAPL";
     // [debug] (...) <trader.order> ::: @ujoy buy 100 shares of AAPL.
     trader_log(debug).aspect("order").user("ujoy") << "buy 100 shares of AAPL";
-    settle_log(debug).aspect("order").user("ujoy").printf(
-        "buy %d shares of AAPL", 100);
     market_log(debug).aspect("order").user("ujoy").format(
         "buy {} shares of AAPL", 100);
     // [error] (...) <trader.order> === @ujoy buy 100 shares of AAPL failed. 
@@ -124,7 +122,7 @@ TEST_F(test_elog, modula)
         << "buy 100 shares of AAPL failed";
     // [info ] (...) <trader.order> ::: @ujoy buy 100 shares of AAPL. (each=93/s)
     rc = -1;
-    riskctrl_log(info, rc == 0, 1000, 0).aspect("order").user("ujoy")
+    riskcl_log(info, rc == 0, 1000, 0).aspect("order").user("ujoy")
         .format("buy {} shares of AAPL (each={}/s)", 100, each.frequency());
 
     // [debug] (...) <market> ::: 
@@ -134,5 +132,5 @@ TEST_F(test_elog, modula)
     // [warn ] (...) <settle> ::: 
     //settle_log(warn);
     // [error] (...) <riskctrl> ::: 
-    //riskctrl_log(error);
+    //riskcl_log(error);
 }

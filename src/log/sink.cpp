@@ -15,44 +15,35 @@
 * copyright(c) 2024 - 2027, ujoy, reserved all right.
 
 *******************************************************************************/
-#include <eco/log.hpp>
+#include <eco/log/logger.hpp>
+#include <eco/rtt.hpp>
+#include <iostream>
 
 
 eco_namespace(eco);
 eco_namespace(log);
 ////////////////////////////////////////////////////////////////////////////////
-class sink : public eco::rtti::object
+class sink_console : public eco::log::sink
 {
-    eco_rtti_interface(sink);
+    eco_rtt(sink_console, eco::log::sink, "file");
 public:
-    virtual ~sink() {}
-    virtual void output(eco::log::message& msg) = 0;
+    void post(eco::string_input& msg) override
+    {
+        std::cout << msg.c_str() << std::endl;
+    }
 };
 
 
 ////////////////////////////////////////////////////////////////////////////////
 class sink_file : public eco::log::sink
 {
-    eco_rtti(sink_file, eco::log::sink, "file");
+    eco_rtt(sink_file, eco::log::sink, "console");
 public:
-    virtual void output(eco::log::message& msg) override
-    {
-        // call eco::os::write_console();
-        std::cout << msg.entry.text() << std::endl;
-    }
-};
-
-
-////////////////////////////////////////////////////////////////////////////////
-class sink_console : public eco::log::sink
-{
-    eco_rtti(sink_console, eco::log::sink, "console");
-public:
-    virtual void output(eco::log::message& msg) override
+    void post(eco::string_input& msg) override
     {
         // call eco::os::write_file();
         // call eco::os::write_mmap(), when high throughput.
-        fwrite(msg.entry.data(), msg.entry.size(), 1, m_file);
+        fwrite(msg.data(), msg.size(), 1, m_file);
         fflush(m_file);
     }
 

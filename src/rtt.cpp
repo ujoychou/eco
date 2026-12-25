@@ -1,15 +1,15 @@
-#include <eco/rtti.hpp>
+#include <eco/rtt.hpp>
 ////////////////////////////////////////////////////////////////////////////////
 #include <map>
 #include <string>
 
 
 eco_namespace(eco);
-eco_namespace(rtti);
+eco_namespace(rtt);
 ////////////////////////////////////////////////////////////////////////////////
 struct type_registry_impl
 {
-	std::map<std::string, const eco::rtti::type*> map;
+	std::map<std::string, const eco::rtt::type*> map;
 };
 static type_registry_impl& get_impl()
 {
@@ -19,23 +19,23 @@ static type_registry_impl& get_impl()
 
 
 ////////////////////////////////////////////////////////////////////////////////
-void type_registry::set_type(const char* name, const eco::rtti::type* type)
+void type_registry::set_type(const char* name, const eco::rtt::type* type)
 {
     get_impl().map[name] = type;
 } 
-const eco::rtti::type* type_registry::get_type(const char* name)
+const eco::rtt::type* type_registry::get_type(const char* name)
 {
     auto& impl = get_impl();
     auto it = impl.map.find(name);
     return (it != impl.map.end()) ? it->second : nullptr;
-} 
-eco::rtti::object::ptr type_registry::create(const char* name)
+}
+eco::rtt::object::ptr type_registry::create(const char* name)
 {
-    const eco::rtti::type* type = get_type(name);
-    return (type != nullptr) ? type->create() : eco::rtti::object::ptr();
+    const eco::rtt::type* type = get_type(name);
+    return (type != nullptr) ? type->create() : eco::rtt::object::ptr();
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
-eco_namespace_end(rtti);
+eco_namespace_end(rtt);
 eco_namespace_end(eco);

@@ -19,7 +19,6 @@
 #include <eco/prec.hpp>
 #include <eco/type/number.hpp>
 #include <atomic>
-#include <stdlib.h>
 
 
 eco_namespace(eco);

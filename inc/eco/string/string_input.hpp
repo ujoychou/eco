@@ -17,32 +17,32 @@
 
 *******************************************************************************/
 #include <eco/string/stream.hpp>
-#include <eco/string/string_view.hpp>
+#include <eco/string/format.hpp>
 
 
 eco_namespace(eco)
 ////////////////////////////////////////////////////////////////////////////////
-class string_entry : public eco::string_view, public eco::stream_t<string_entry>
+class string_input : 
+	public eco::stream_t<string_input>,
+	public eco::format_t<string_input>
 {
 public:
-	inline string_entry(char* v = NULL) : eco::string_view((const char*)v)
+	inline string_input()
 	{}
 
-	inline string_entry(char* v, uint32_t size) : eco::string_view((const char*)v, size)
+	inline string_input(char* buff, uint32_t size)
+		: m_buff(buff), m_size(size)
 	{}
 
-	template<typename string_t>
-	explicit inline string_entry(const string_t& v) : eco::string_view(v)
-	{}
-
-	inline void reset(char* data, uint32_t capacity)
+	inline void reset(char* buff, uint32_t size)
     {
-        eco::string_view::reset(data, capacity);
+		m_buff = buff;
+		m_size = size;        
     }
 
     inline uint32_t left() const
     {
-        return m_size - m_pos;
+        return m_size - m_curr;
     }
 
     inline uint32_t size_no_overflow(uint32_t size) const
@@ -51,44 +51,55 @@ public:
         return (size_left < size ? size_left : size);
     }
 
-	inline void append(char c, uint32_t size)
+	inline string_input& append(char c, uint32_t size)
 	{
 		size = size_no_overflow(size);
-		if (size == 0) return;
-		if (size == 1) return append(c);
+		if (size == 0) { return *this; }
+		if (size == 1) { return append(c); }
 		memset(&data()[m_size], c, size);
 		m_size += size;
+		return *this;
 	}
 
-	inline void append(const char* str, uint32_t size)
+	inline string_input& append(const char* str, uint32_t size)
 	{
 		size = size_no_overflow(size);
-		if (size == 0) return;
+		if (size == 0) { return *this; }
 		memcpy(&data()[m_size], str, size);
 		m_size += size;
+		return *this;
 	}
 
-	inline void append(const char* str)
+	inline const char* c_str() const
 	{
+		return m_buff;
 	}
 
-	inline const char* text()
+	inline const void* data() const
 	{
-		return "";
+		return m_buff;
+	}
+
+	inline uint32_t size() const
+	{
+		return m_size;
 	}
 
 private:
-	inline void append(char c)
+	inline string_input& append(char c)
 	{
-		data()[m_pos++] = c;
+		data()[m_curr++] = c;
+		return *this;
 	}
 
 	inline char* data()
 	{
-		return const_cast<char*>(m_data);
+		return m_buff;
 	}
 
-	uint32_t m_pos = 0;
+	char*		m_buff = 0;
+	uint32_t 	m_size = 0;
+	uint32_t 	m_curr = 0;
 };
 
 

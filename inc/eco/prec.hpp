@@ -86,7 +86,7 @@ eco_namespace(eco)
 using bool_t = uint32_t;
 using func_t = void (*)(void);
 using offset_t = uint32_t;
-const uint32_t U32_1 = static_cast<uint32_t>(-1);
+const uint32_t npos = static_cast<uint32_t>(-1);
 enum class result : int
 {
     ok 	        = 0,
