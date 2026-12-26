@@ -341,6 +341,19 @@ TEST_F(number, ieee_754)
     ASSERT_TRUE(eco::float_t(std::numeric_limits<float>::quiet_NaN()).nan());
     ASSERT_FALSE(eco::float_t(1.0f).inf());
 
+    // normal number: not zero, subnormal, infinity or nan.
+    ASSERT_TRUE(eco::double_t(-1.0).normal());
+    ASSERT_TRUE(eco::double_t(std::numeric_limits<double>::min()).normal());
+    ASSERT_TRUE(eco::double_t(std::numeric_limits<double>::max()).normal());
+    ASSERT_TRUE(eco::float_t(std::numeric_limits<float>::max()).normal());
+    ASSERT_FALSE(eco::double_t(0.0).normal());
+    ASSERT_FALSE(
+        eco::double_t(std::numeric_limits<double>::denorm_min()).normal());
+    ASSERT_FALSE(
+        eco::double_t(std::numeric_limits<double>::infinity()).normal());
+    ASSERT_FALSE(
+        eco::float_t(std::numeric_limits<float>::quiet_NaN()).normal());
+
     // default is +0, and "f * 2^e".
     const eco::double_t zero;
     ASSERT_TRUE(zero.zero());

@@ -4,7 +4,8 @@
     cast_test.hpp
 
 @ function
-    Shared helpers of the cast tests (test/unit/cast).
+    Shared helpers of the tests: random numbers, texts and mismatches. The ones
+    of the performance tests are in test/perf/perf_test.hpp.
 
 @ note
     The cast tests are built from four kinds of checks:
@@ -28,7 +29,6 @@
 *******************************************************************************/
 #include <gtest/gtest.h>
 #include <eco/string/string_view.hpp>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -36,7 +36,6 @@
 #include <memory>
 #include <sstream>
 #include <string>
-#include <utility>
 #include <vector>
 
 
@@ -186,9 +185,6 @@ private:
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// Performance comparison: the tests only print the numbers, they never fail
-// by time, because time depends on the machine and its load.
-
 // keep a result alive, so that the measured code isn't optimized away.
 inline void consume(uint64_t v)
 {
@@ -196,49 +192,6 @@ inline void consume(uint64_t v)
     sink = sink + v;
 }
 
-// run() handles `items` items, return the best time of the rounds: ns/item.
-template<typename run_t>
-inline double measure(size_t items, run_t run, int rounds = 7)
-{
-    double best = 1e100;
-    for (int i = 0; i < rounds; ++i)
-    {
-        const auto begin = std::chrono::steady_clock::now();
-        run();
-        const auto end = std::chrono::steady_clock::now();
-        const double ns =
-            std::chrono::duration<double, std::nano>(end - begin).count();
-        if (ns < best) { best = ns; }
-    }
-    return best / static_cast<double>(items);
-}
 
-// print one line: the first column is eco, the others show "time (ratio)".
-// [ PERF ] int64 -> text      eco   8.1 | snprintf  61.2 (7.6x) | ...
-inline void report(const char* name,
-    const std::vector<std::pair<const char*, double> >& columns)
-{
-    std::string line = "[ PERF ] ";
-    char text[96];
-    snprintf(text, sizeof(text), "%-28s", name);
-    line += text;
-    for (size_t i = 0; i < columns.size(); ++i)
-    {
-        if (i == 0)
-        {
-            snprintf(text, sizeof(text), "%s %6.1f ns",
-                columns[i].first, columns[i].second);
-        }
-        else
-        {
-            snprintf(text, sizeof(text), " | %s %6.1f (%.1fx)",
-                columns[i].first, columns[i].second,
-                columns[i].second / columns[0].second);
-        }
-        line += text;
-    }
-    printf("%s\n", line.c_str());
-    fflush(stdout);
-}
 ////////////////////////////////////////////////////////////////////////////////
 } // namespace cast_test

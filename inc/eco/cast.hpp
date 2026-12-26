@@ -107,19 +107,19 @@ public:
 		return result.size();
 	}
 
-	inline c_str(int32_t v, uint8_t base = 0, uint8_t width = 0, char hold = ' ')
+	inline c_str(int32_t v, uint8_t base = 10, uint8_t width = 0, char hold = ' ')
 	{
 		integer_to_string().format(base, width, hold).cast(v, result);
 	}
-	inline c_str(uint32_t v, uint8_t base = 0, uint8_t width = 0, char hold = ' ')
+	inline c_str(uint32_t v, uint8_t base = 10, uint8_t width = 0, char hold = ' ')
 	{
 		integer_to_string().format(base, width, hold).cast(v, result);
 	}
-	inline c_str(int64_t v, uint8_t base = 0, uint8_t width = 0, char hold = ' ')
+	inline c_str(int64_t v, uint8_t base = 10, uint8_t width = 0, char hold = ' ')
 	{
 		integer_to_string().format(base, width, hold).cast(v, result);
 	}
-	inline c_str(uint64_t v, uint8_t base = 0, uint8_t width = 0, char hold = ' ')
+	inline c_str(uint64_t v, uint8_t base = 10, uint8_t width = 0, char hold = ' ')
 	{
 		integer_to_string().format(base, width, hold).cast(v, result);
 	}
@@ -127,13 +127,18 @@ public:
 	template<typename float_t,
 		typename std::enable_if<
 			std::is_floating_point<float_t>::value, int>::type = 0>
-	inline c_str(float_t v, int prec,
+	inline c_str(float_t v, int prec = -1,
 		eco::bool_t sicentific = false, eco::bool_t percent = false)
 	{
-		// TODO(design): build the text through double_to_string and store it
-		// in the new double_result buffer; the current 36-byte result cannot
-		// hold fixed-point output. See cast_double.hpp redesign plan.
-		(void)v; (void)prec; (void)sicentific; (void)percent;
+		// long double is cast to double.
+		typedef typename std::conditional<
+			sizeof(float_t) == 4, float, double>::type value_t;
+		eco::double_to_string<value_t> conv(
+			sicentific ? double_format::mode_e : double_format::mode_f,
+			static_cast<int8_t>(prec < 0 ? -1 : prec < 100 ? prec : 100),
+			percent != 0);
+		conv.cast(static_cast<value_t>(v));
+		result.push_front(conv.c_str(), conv.size());
 	}
 	
 private:
@@ -169,7 +174,7 @@ template<typename float_t,
     typename std::enable_if<std::is_floating_point<float_t>::value, int>::type = 0>
 inline std::string cast(float_t v, int precision = -1, bool_t percent = false)
 {
-	eco::c_str s(v, precision, percent);
+	eco::c_str s(v, precision, false, percent);
 	return std::string(s, s.size());
 }
 

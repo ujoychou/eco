@@ -21,6 +21,10 @@
 #include <eco/string/string_view.hpp>
 #include <eco/cast/cast_def.hpp>
 #include <eco/type/number.hpp>
+#if defined(__SSE2__) || defined(_M_X64)
+#define eco_cast_sse2
+#include <emmintrin.h>
+#endif
 
 
 eco_namespace(eco);
@@ -57,6 +61,38 @@ public:
 	uint8_t base;
 	uint8_t hold;
 	uint8_t width;
+};
+
+
+////////////////////////////////////////////////////////////////////////////////
+// 16 decimal digits: they are computed in parallel (SSE2) and stay in one
+// register, so that they can be counted and moved without touching memory.
+// SSE2 is always there on x64, or else the digits are computed by put_8.
+// The kernel is the one of https://github.com/vitaut/zmij (to_digits), see
+// LICENSE-THIRD-PARTY.
+class decimal_digits_16
+{
+public:
+	// the high and the low 8 digits: h and l are in [0, 10^8).
+	eco_inline_force decimal_digits_16(uint32_t h, uint32_t l);
+
+	// write the 16 digits.
+	eco_inline_force void store(char* p) const;
+
+	// write 17 chars: the first n digits, one char for '.' (it isn't written)
+	// and the other digits, n in [0, 16].
+	eco_inline_force void store_split(char* p, uint32_t n) const;
+
+	// one bit for each digit: bit i is 1 if the digit i isn't '0', the digit
+	// 0 is the highest one.
+	eco_inline_force uint32_t nonzero() const;
+
+private:
+#ifdef eco_cast_sse2
+	__m128i m_text;
+#else
+	char m_text[16];
+#endif
 };
 
 
@@ -119,21 +155,95 @@ public:
 			put_8(end - 8, static_cast<uint32_t>(v));
 			return eco::decimal_digits(static_cast<uint32_t>(v));
 		}
-		// 9 ~ 16 digits
+		// 9 ~ 20 digits: 4 + 8 + 8
 		const uint64_t h = v / 100000000;
-		put_8(end - 8, static_cast<uint32_t>(v - h * 100000000));
-		if (h < 100000000)
-		{
-			put_8(end - 16, static_cast<uint32_t>(h));
-			return 8 + eco::decimal_digits(static_cast<uint32_t>(h));
-		}
-		// 17 ~ 20 digits
 		const uint32_t t = static_cast<uint32_t>(h / 100000000);
-		put_8(end - 16, static_cast<uint32_t>(h - uint64_t{t} * 100000000));
 		put_4(end - 20, t);
-		return 16 + eco::decimal_digits(t);
+		decimal_digits_16(static_cast<uint32_t>(h - uint64_t{t} * 100000000),
+			static_cast<uint32_t>(v - h * 100000000)).store(end - 16);
+		return eco::decimal_digits(v);
 	}
 };
+
+
+////////////////////////////////////////////////////////////////////////////////
+#ifdef eco_cast_sse2
+inline decimal_digits_16::decimal_digits_16(uint32_t h, uint32_t l)
+{
+	// 2 * 8 digits -> 4 * 4 digits: v + (2^32 - 10^4) * (v / 10^4) is
+	// "v % 10^4" in the low 32 bits and "v / 10^4" in the high 32 bits.
+	const __m128i x8 = _mm_unpacklo_epi64(
+		_mm_cvtsi32_si128(static_cast<int>(l)),
+		_mm_cvtsi32_si128(static_cast<int>(h)));
+	const __m128i q8 = _mm_srli_epi64(
+		_mm_mul_epu32(x8, _mm_set1_epi64x(109951163)), 40);
+	const __m128i x4 = _mm_shuffle_epi32(_mm_add_epi64(x8,
+		_mm_mul_epu32(q8, _mm_set1_epi64x((1ll << 32) - 10000))),
+		_MM_SHUFFLE(0, 1, 2, 3));
+	// -> 8 * 2 digits
+	const __m128i q4 = _mm_srli_epi16(
+		_mm_mulhi_epu16(x4, _mm_set1_epi32(5243)), 3);
+	const __m128i r4 = _mm_sub_epi16(
+		x4, _mm_mullo_epi16(q4, _mm_set1_epi32(100)));
+	const __m128i x2 = _mm_or_si128(_mm_slli_epi32(r4, 16), q4);
+	// -> 16 digits: (x << 8) - (10 * 256 - 1) * (x / 10)
+	const __m128i q2 = _mm_mulhi_epu16(x2, _mm_set1_epi16(6554));
+	const __m128i x1 = _mm_sub_epi16(_mm_slli_epi16(x2, 8),
+		_mm_mullo_epi16(q2, _mm_set1_epi16(2559)));
+	m_text = _mm_or_si128(x1, _mm_set1_epi8('0'));
+}
+
+inline void decimal_digits_16::store(char* p) const
+{
+	_mm_storeu_si128(reinterpret_cast<__m128i*>(p), m_text);
+}
+
+inline void decimal_digits_16::store_split(char* p, uint32_t n) const
+{
+	// mask: the first n bytes are 0xFF.
+	alignas(16) static const int8_t masks[32] = {
+		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+	const __m128i mask = _mm_loadu_si128(
+		reinterpret_cast<const __m128i*>(&masks[16 - n]));
+	store(p + 1);
+	_mm_storeu_si128(reinterpret_cast<__m128i*>(p), _mm_or_si128(
+		_mm_and_si128(mask, m_text),
+		_mm_andnot_si128(mask, _mm_slli_si128(m_text, 1))));
+}
+
+inline uint32_t decimal_digits_16::nonzero() const
+{
+	return static_cast<uint32_t>(_mm_movemask_epi8(
+		_mm_cmpgt_epi8(m_text, _mm_set1_epi8('0'))));
+}
+#else
+inline decimal_digits_16::decimal_digits_16(uint32_t h, uint32_t l)
+{
+	integer_to_string_decimal::put_8(m_text, h);
+	integer_to_string_decimal::put_8(m_text + 8, l);
+}
+
+inline void decimal_digits_16::store(char* p) const
+{
+	memcpy(p, m_text, 16);
+}
+
+inline void decimal_digits_16::store_split(char* p, uint32_t n) const
+{
+	memcpy(p + 1, m_text, 16);
+	memcpy(p, m_text, n);
+}
+
+inline uint32_t decimal_digits_16::nonzero() const
+{
+	uint32_t mask = 0;
+	for (uint32_t i = 0; i < 16; ++i)
+	{
+		mask |= static_cast<uint32_t>(m_text[i] != '0') << i;
+	}
+	return mask;
+}
+#endif
 
 
 ////////////////////////////////////////////////////////////////////////////////

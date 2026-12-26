@@ -4,12 +4,13 @@
 
 @ function
     eco/cast/cast_double_ryu.hpp and cast_float_ryu.hpp are migrated from
-    ulfjack/ryu (d2s.c, f2s.c and their headers are merged into one header).
+    ulfjack/ryu (d2s.c, f2s.c and their headers).
     This file finds the errors of the migration: the unmodified upstream code
-    in test/unit/cast/ryu is the oracle, and every migrated part is compared
+    in test/3rd/ryu is the oracle, and every migrated part is compared
     with its upstream part.
-    tables     : the four tables of powers of 5, every entry.
-    helpers    : log10_pow2, pow5_bits, mul_shift, pow5_factor ...
+    tables     : the multipliers that are derived from the shared table of
+                 powers of 5, every entry.
+    helpers    : log10_pow2, pow5_bits, mul_shift, multiple_of_pow5 ...
     core       : d2d / f2d on structured values (every binary exponent with
                  the mantissas that select each path of the algorithm), short
                  decimals and random values.
@@ -35,8 +36,8 @@
 #include <limits>
 #include <thread>
 
-// the tables and helpers of the migrated code are private: open them for
-// this file only. The standard headers are included above on purpose.
+// the multipliers and mul_shift of the migrated code are private: open them
+// for this file only. The standard headers are included above on purpose.
 #define private public
 #include <eco/cast/cast_double_ryu.hpp>
 #include <eco/cast/cast_float_ryu.hpp>
@@ -90,7 +91,10 @@ public:
             return value.negative ? "-0E0" : "0E0";
         }
 
-        const std::string digits = std::to_string(value.mantissa);
+        // the mantissa of eco may have trailing zeros.
+        std::string digits = std::to_string(value.mantissa);
+        const size_t size = digits.size();
+        digits.erase(digits.find_last_not_of('0') + 1);
         std::string out;
         if (value.negative)
         {
@@ -103,7 +107,7 @@ public:
             out.append(digits, 1, std::string::npos);
         }
         const int32_t exponent =
-            value.exponent + static_cast<int32_t>(digits.size()) - 1;
+            value.exponent + static_cast<int32_t>(size) - 1;
         out.push_back('E');
         out += std::to_string(exponent);
         return out;
@@ -290,74 +294,61 @@ public:
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// every entry of the tables is the same as upstream.
+// every multiplier is the same as the table entry of upstream.
 TEST_F(ryu_migration, tables)
 {
     int rows = 0;
     const uint64_t* ref = ryu_ref_double_pow5_inv_split(&rows);
-    ASSERT_EQ(rows, int(double_to_decimal::kPow5InvTableSize));
+    ASSERT_EQ(rows, 342);
     for (int i = 0; i < rows; ++i)
     {
-        ASSERT_EQ(double_to_decimal::pow5_inv_split()[i][0], ref[i * 2]) << i;
-        ASSERT_EQ(double_to_decimal::pow5_inv_split()[i][1], ref[i * 2 + 1]) << i;
+        const eco::ryu_detail::uint128 mul =
+            double_to_decimal::pow5_inv(static_cast<uint32_t>(i));
+        ASSERT_EQ(static_cast<uint64_t>(mul), ref[i * 2]) << i;
+        ASSERT_EQ(static_cast<uint64_t>(mul >> 64), ref[i * 2 + 1]) << i;
+        // float: the high 64 bits, like upstream without its full table.
+        if (i <= 30)
+        {
+            ASSERT_EQ(float_to_decimal::pow5_inv(static_cast<uint32_t>(i)),
+                ref[i * 2 + 1] + 1) << i;
+        }
     }
 
     ref = ryu_ref_double_pow5_split(&rows);
-    ASSERT_EQ(rows, int(double_to_decimal::kPow5TableSize));
+    ASSERT_EQ(rows, 326);
     for (int i = 0; i < rows; ++i)
     {
-        ASSERT_EQ(double_to_decimal::pow5_split()[i][0], ref[i * 2]) << i;
-        ASSERT_EQ(double_to_decimal::pow5_split()[i][1], ref[i * 2 + 1]) << i;
+        const eco::ryu_detail::uint128 mul = double_to_decimal::pow5(i);
+        ASSERT_EQ(static_cast<uint64_t>(mul), ref[i * 2]) << i;
+        ASSERT_EQ(static_cast<uint64_t>(mul >> 64), ref[i * 2 + 1]) << i;
+        if (i <= 47)
+        {
+            ASSERT_EQ(float_to_decimal::pow5(i), ref[i * 2 + 1]) << i;
+        }
     }
-
-    int size = 0;
-    ref = ryu_ref_float_pow5_inv_split(&size);
-    ASSERT_EQ(size, int(float_to_decimal::kPow5InvTableSize));
-    for (int i = 0; i < size; ++i)
-    {
-        ASSERT_EQ(float_to_decimal::pow5_inv_split()[i], ref[i]) << i;
-    }
-
-    ref = ryu_ref_float_pow5_split(&size);
-    ASSERT_EQ(size, int(float_to_decimal::kPow5TableSize));
-    for (int i = 0; i < size; ++i)
-    {
-        ASSERT_EQ(float_to_decimal::pow5_split()[i], ref[i]) << i;
-    }
-
-    // the constants of the format.
-    ASSERT_EQ(int(double_to_decimal::kMantissaBits), 52);
-    ASSERT_EQ(int(double_to_decimal::kExponentBits), 11);
-    ASSERT_EQ(int(double_to_decimal::kBias), 1023);
-    ASSERT_EQ(int(double_to_decimal::kPow5InvBitcount), 125);
-    ASSERT_EQ(int(double_to_decimal::kPow5Bitcount), 125);
-    ASSERT_EQ(int(float_to_decimal::kMantissaBits), 23);
-    ASSERT_EQ(int(float_to_decimal::kExponentBits), 8);
-    ASSERT_EQ(int(float_to_decimal::kBias), 127);
-    ASSERT_EQ(int(float_to_decimal::kPow5InvBitcount), 59);
-    ASSERT_EQ(int(float_to_decimal::kPow5Bitcount), 61);
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// the helpers of double on their whole range.
-TEST_F(ryu_migration, helpers_double)
+// the helpers on their whole range.
+TEST_F(ryu_migration, helpers)
 {
+    using namespace eco::ryu_detail;
     for (int32_t e = 0; e <= 1650; ++e)
     {
-        ASSERT_EQ(double_to_decimal::log10_pow2(e), ryu_ref_log10Pow2(e)) << e;
+        ASSERT_EQ(log10_pow2(e), ryu_ref_log10Pow2(e)) << e;
     }
     for (int32_t e = 0; e <= 2620; ++e)
     {
-        ASSERT_EQ(double_to_decimal::log10_pow5(e), ryu_ref_log10Pow5(e)) << e;
+        ASSERT_EQ(log10_pow5(e), ryu_ref_log10Pow5(e)) << e;
     }
     for (int32_t e = 0; e <= 3528; ++e)
     {
-        ASSERT_EQ(double_to_decimal::pow5_bits(e), ryu_ref_pow5bits(e)) << e;
+        ASSERT_EQ(pow5_bits(e), ryu_ref_pow5bits(e)) << e;
     }
 
-    // pow5_factor / multiple_of_pow5 / multiple_of_pow2: random values,
-    // multiples of 5^k and of 2^k.
+    // multiple_of_pow5 / multiple_of_pow2: random values, multiples of 5^k
+    // and of 2^k.
     cast_test::random rand(31);
     std::vector<uint64_t> values = { 1, 2, 4, 5, 10, 25, 125, UINT64_MAX };
     uint64_t pow5 = 1;
@@ -376,129 +367,42 @@ TEST_F(ryu_migration, helpers_double)
         values.push_back(rand.bits() | 1);
         values.push_back(rand() | 1);
     }
-    // upstream doesn't allow 0 (assert), eco returns 0.
-    ASSERT_EQ(double_to_decimal::pow5_factor(0), 0u);
     for (uint64_t v : values)
     {
-        ASSERT_EQ(double_to_decimal::pow5_factor(v), ryu_ref_pow5Factor(v)) << v;
         for (uint32_t p = 0; p < 64; ++p)
         {
-            ASSERT_EQ(double_to_decimal::multiple_of_pow5(v, p),
+            ASSERT_EQ(multiple_of_pow5(v, p),
                 ryu_ref_multipleOfPowerOf5(v, p) != 0) << v << " p=" << p;
-            ASSERT_EQ(double_to_decimal::multiple_of_pow2(v, p),
+            ASSERT_EQ(multiple_of_pow2(v, p),
                 ryu_ref_multipleOfPowerOf2(v, p) != 0) << v << " p=" << p;
         }
     }
 
-    // mul_shift_64: every row of the tables.
-    int rows = 0;
-    ryu_ref_double_pow5_inv_split(&rows);
-    for (int i = 0; i < rows; ++i)
+    // mul_shift: every row of the tables.
+    for (int kind = 0; kind < 2; ++kind)
     {
-        const uint64_t* mul = double_to_decimal::pow5_inv_split()[i];
-        for (int k = 0; k < 64; ++k)
+        int rows = 0;
+        const uint64_t* table = (kind == 0)
+            ? ryu_ref_double_pow5_inv_split(&rows)
+            : ryu_ref_double_pow5_split(&rows);
+        for (int i = 0; i < rows; ++i)
         {
-            const uint64_t m = rand() >> 9;     // 55 bits like 4 * m2 + 2
-            const int32_t j = static_cast<int32_t>(64 + rand(120));
-            ASSERT_EQ(double_to_decimal::mul_shift_64(m, mul, j),
-                ryu_ref_mulShift64(m, mul, j)) << i;
-        }
-    }
-    ryu_ref_double_pow5_split(&rows);
-    for (int i = 0; i < rows; ++i)
-    {
-        const uint64_t* mul = double_to_decimal::pow5_split()[i];
-        for (int k = 0; k < 64; ++k)
-        {
-            const uint64_t m = rand() >> 9;
-            const int32_t j = static_cast<int32_t>(64 + rand(120));
-            ASSERT_EQ(double_to_decimal::mul_shift_64(m, mul, j),
-                ryu_ref_mulShift64(m, mul, j)) << i;
-        }
-    }
-}
-
-
-////////////////////////////////////////////////////////////////////////////////
-// the helpers of float.
-TEST_F(ryu_migration, helpers_float)
-{
-    // float_to_decimal has its own copies of the log helpers.
-    for (int32_t e = 0; e <= 1650; ++e)
-    {
-        ASSERT_EQ(float_to_decimal::log10_pow2(e), ryu_ref_log10Pow2(e)) << e;
-    }
-    for (int32_t e = 0; e <= 2620; ++e)
-    {
-        ASSERT_EQ(float_to_decimal::log10_pow5(e), ryu_ref_log10Pow5(e)) << e;
-    }
-    for (int32_t e = 0; e <= 3528; ++e)
-    {
-        ASSERT_EQ(float_to_decimal::pow5_bits(e), ryu_ref_pow5bits(e)) << e;
-    }
-
-    cast_test::random rand(32);
-    std::vector<uint32_t> values = { 1, 2, 4, 5, 10, 25, 125, UINT32_MAX };
-    uint32_t pow5 = 1;
-    for (int k = 0; k <= 13; ++k, pow5 *= 5)
-    {
-        values.push_back(pow5);
-        values.push_back(pow5 * static_cast<uint32_t>(1 + rand(UINT32_MAX / pow5)));
-        values.push_back(pow5 + 1);
-    }
-    for (int k = 0; k < 32; ++k)
-    {
-        values.push_back(static_cast<uint32_t>(rand() | 1) << k);
-    }
-    for (int i = 0; i < 20000; ++i)
-    {
-        values.push_back(static_cast<uint32_t>(rand.bits()) | 1);
-    }
-    // upstream doesn't allow 0 (assert), eco returns 0.
-    ASSERT_EQ(float_to_decimal::pow5_factor_32(0), 0u);
-    for (uint32_t v : values)
-    {
-        if (v == 0) { continue; }
-        ASSERT_EQ(float_to_decimal::pow5_factor_32(v),
-            ryu_ref_pow5factor_32(v)) << v;
-        for (uint32_t p = 0; p < 32; ++p)
-        {
-            ASSERT_EQ(float_to_decimal::multiple_of_pow5_32(v, p),
-                ryu_ref_multipleOfPowerOf5_32(v, p) != 0) << v << " p=" << p;
-            ASSERT_EQ(float_to_decimal::multiple_of_pow2_32(v, p),
-                ryu_ref_multipleOfPowerOf2_32(v, p) != 0) << v << " p=" << p;
-        }
-    }
-
-    // mul_shift_32 and the two wrappers of it: every entry of the tables.
-    // m has 27 bits (4 * m2 + 2), the result fits in 32 bits if shift >= 59.
-    int size = 0;
-    const uint64_t* inv = ryu_ref_float_pow5_inv_split(&size);
-    for (int i = 0; i < size; ++i)
-    {
-        for (int k = 0; k < 64; ++k)
-        {
-            const uint32_t m = static_cast<uint32_t>(rand() >> 37);
-            const int32_t j = static_cast<int32_t>(59 + rand(30));
-            ASSERT_EQ(float_to_decimal::mul_shift_32(m, inv[i], j),
-                ryu_ref_mulShift32(m, inv[i], j)) << i;
-            ASSERT_EQ(float_to_decimal::mul_pow5_inv_div_pow2(
-                m, static_cast<uint32_t>(i), j),
-                ryu_ref_mulShift32(m, inv[i], j)) << i;
-        }
-    }
-    const uint64_t* pow = ryu_ref_float_pow5_split(&size);
-    for (int i = 0; i < size; ++i)
-    {
-        for (int k = 0; k < 64; ++k)
-        {
-            const uint32_t m = static_cast<uint32_t>(rand() >> 37);
-            const int32_t j = static_cast<int32_t>(59 + rand(30));
-            ASSERT_EQ(float_to_decimal::mul_shift_32(m, pow[i], j),
-                ryu_ref_mulShift32(m, pow[i], j)) << i;
-            ASSERT_EQ(float_to_decimal::mul_pow5_div_pow2(
-                m, static_cast<uint32_t>(i), j),
-                ryu_ref_mulShift32(m, pow[i], j)) << i;
+            const uint64_t* mul = &table[i * 2];
+            const uint128 mul_128 =
+                (static_cast<uint128>(mul[1]) << 64) | mul[0];
+            for (int k = 0; k < 64; ++k)
+            {
+                // 55 bits like 4 * m2 + 2
+                const uint64_t m = rand() >> 9;
+                const int32_t j = static_cast<int32_t>(64 + rand(120));
+                ASSERT_EQ(double_to_decimal::mul_shift(m, mul_128, j),
+                    ryu_ref_mulShift64(m, mul, j)) << i;
+                // 26 bits, the result fits in 32 bits if j >= 55.
+                const uint32_t m32 = static_cast<uint32_t>(rand() >> 38);
+                const int32_t j32 = static_cast<int32_t>(55 + rand(20));
+                ASSERT_EQ(float_to_decimal::mul_shift(m32, mul[1], j32),
+                    ryu_ref_mulShift32(m32, mul[1], j32)) << i;
+            }
         }
     }
 }

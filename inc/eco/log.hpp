@@ -20,7 +20,6 @@
 #include <eco/log/config.hpp>
 #include <eco/log/each.hpp>
 #include <eco/log/logger.hpp>
-#include <stdarg.h>
 
 
 eco_namespace(eco);
@@ -86,18 +85,7 @@ public:
         return *this;
     }
 
-    inline stream& format(const char* format, ...)
-    {
-        return *this;
-    }
-
-    inline stream& printf(const char* format, ...)
-    {
-        return *this;
-    }
-
 private:
-
     eco::log::message m_message;
 };
 

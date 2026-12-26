@@ -26,10 +26,11 @@ class logger : public eco::log::logger
 {
     eco_rtt(logger, eco::log::logger, "eco_logger");
 public:
-    inline eco::string_input format(eco::log::message& m, eco::log::config& c)
+    // input: its buffer is eco::cache::entry_borrow_log().
+    inline void format(eco::string_input& input,
+        eco::log::message& m, eco::log::config& c)
     {
         // "time (thread) [level] (chain)"
-        eco::string_input input; // = eco::cache::entry_borrow_log();
         //input << msg->time.stamp(eco::datetime::iso_m) << ' ';
         //entry << eco::group(msg->thread) << ' ';
         input << eco::square(m.level()) << ' ';
@@ -60,13 +61,13 @@ public:
         // [pos] = {file:line}
         input << '[' << eco::find_filename(m.file, 1);
         input << ':' << m.line << ']';
-        return input;
     }
 
-    inline eco::string_input format(eco::except_data& except, eco::log::config& c)
+    inline void format(eco::string_input& input,
+        eco::except_data& except, eco::log::config& c)
     {
         // #err
-        auto input = format(except.logs, c);
+        format(input, except.logs, c);
         input << '#' << except.id;
     }
 

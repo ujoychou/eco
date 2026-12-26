@@ -3,9 +3,9 @@
 // its tables, and keeps the upstream source unmodified. Do not compile f2s.c
 // separately.
 //
-// RYU_FLOAT_FULL_TABLE selects the float tables of f2s_full_table.h: they are
-// the tables that were migrated to eco/cast/cast_float_ryu.hpp. (Without it
-// upstream reuses the double tables, the result of f2d is the same.)
+// RYU_FLOAT_FULL_TABLE selects the float tables of f2s_full_table.h. Without it
+// upstream reuses the double tables, like eco/cast/cast_float_ryu.hpp: the
+// result of f2d is the same.
 #define RYU_FLOAT_FULL_TABLE
 #include "ryu/f2s.c"
 #include "ryu_ref.h"

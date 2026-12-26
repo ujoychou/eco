@@ -792,19 +792,22 @@ TEST_F(string_to_double, float)
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// the table of powers of five is the same as the one of fast_float.
+// the powers of five are the same as the ones of fast_float: the shared table
+// is rounded down, and pow5_low corrects the entries that are rounded up.
 TEST_F(string_to_double, table)
 {
-    typedef eco::lemire_detail::tables<> tables_t;
+    typedef eco::cast_detail::pow5_table<> table_t;
+    typedef eco::lemire_detail::decimal_to_double<double> kernel_t;
     typedef fast_float::powers_template<> powers_t;
-    ASSERT_EQ(int(tables_t::pow5_min), int(powers_t::smallest_power_of_five));
-    ASSERT_EQ(int(tables_t::pow5_max), int(powers_t::largest_power_of_five));
-    const int count = tables_t::pow5_max - tables_t::pow5_min + 1;
-    ASSERT_EQ(count * 2, int(powers_t::number_of_entries));
-    for (int i = 0; i < count; ++i)
+    const int min = int(powers_t::smallest_power_of_five);
+    const int max = int(powers_t::largest_power_of_five);
+    ASSERT_LE(int(table_t::min), min);
+    ASSERT_GE(int(table_t::max), max);
+    for (int q = min; q <= max; ++q)
     {
-        ASSERT_EQ(tables_t::POW5[i][0], powers_t::power_of_five_128[i * 2]) << i;
-        ASSERT_EQ(tables_t::POW5[i][1], powers_t::power_of_five_128[i * 2 + 1]) << i;
+        const uint64_t* want = &powers_t::power_of_five_128[(q - min) * 2];
+        ASSERT_EQ(table_t::get(q)[0], want[0]) << q;
+        ASSERT_EQ(kernel_t::pow5_low(q, table_t::get(q)[1]), want[1]) << q;
     }
 
     // the parameters of the formats.

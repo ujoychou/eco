@@ -29,15 +29,15 @@ string-formatting round trip. The upstream sources are not compiled
 separately, which avoids duplicate symbols.
 
 `ryu_ref.h` declares what the wrappers export. Besides the cores, the static
-helpers (`log10Pow2`, `pow5bits`, `mulShift64`, `pow5Factor`, ...) and the
-tables (`DOUBLE_POW5_INV_SPLIT`, `FLOAT_POW5_SPLIT`, ...) are exported, so a
-migration error in `eco/cast/cast_double_ryu.hpp` / `cast_float_ryu.hpp` is
-located directly instead of waiting for a random number to hit it.
+helpers (`log10Pow2`, `pow5bits`, `mulShift64`, ...) and the tables
+(`DOUBLE_POW5_INV_SPLIT`, `DOUBLE_POW5_SPLIT`) are exported, so a migration
+error in `eco/cast/cast_double_ryu.hpp` / `cast_float_ryu.hpp` is located
+directly instead of waiting for a random number to hit it.
 
 `ref_f2d.c` defines `RYU_FLOAT_FULL_TABLE` before including `f2s.c`: it
-selects the float tables of `f2s_full_table.h`, which are the tables that
-were migrated to `cast_float_ryu.hpp`.
+selects the float tables of `f2s_full_table.h`. eco uses the other variant of
+upstream (the high 64 bits of the double tables), the results are the same.
 
-The tests that use this oracle are `../test_ryu_migration.cpp` (migration),
-`../test_double_to_string.cpp` (formatting) and `../test_cast_perf.cpp`
-(performance).
+The tests that use this oracle are `test/unit/cast/test_ryu_migration.cpp`
+(migration), `test/unit/cast/test_double_to_string.cpp` (formatting) and
+`test/perf/cast/perf_cast.cpp` (performance).

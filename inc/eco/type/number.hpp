@@ -111,9 +111,23 @@ struct ieee_754_value
         return this->f != 0 && this->e == (1 << ieee_754_t::bits_e) - 1;
     }
     
+    // not infinity and not nan.
+    inline bool_t finite() const
+    {
+        return this->e != (1 << ieee_754_t::bits_e) - 1;
+    }
+
     inline bool_t sign() const
     {
         return this->s != 0;
+    }
+
+    // normal number: the exponent bits aren't all 0 (zero and subnormal) or
+    // all 1 (infinity and nan), one compare covers both.
+    inline bool_t normal() const
+    {
+        return static_cast<uint32_t>(this->e - 1)
+            < (1u << ieee_754_t::bits_e) - 2;
     }
 
 public:

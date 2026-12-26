@@ -133,7 +133,8 @@ public:
 
 	inline input& append(char c, uint32_t size)
 	{
-		buff.append(c, size);
+		// the arguments of std::string::append() are (size, c).
+		for (; size > 0; --size) { buff.append(&c, 1); }
 		return *this;
 	}
 

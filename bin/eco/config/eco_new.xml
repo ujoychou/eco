@@ -6,7 +6,7 @@
     <sink type="monitor" level="debug"/>
     <cache cache_size="4m" entry_size="1k"/>
     <async enable="true"/>
-    <format aspect="true" level="1:debug;2:info ;" mode="msg::;req--;rsp==;pub<<;sub>>;"/>
+    <format aspect="true" level="1:debug;2:info ;" mode="msg::;req--;rsp==;pub&lt;&lt;;sub>>;"/>
     <modula name="trader;market;target;settle;riskctrl"/>
   </logger>
   <except>

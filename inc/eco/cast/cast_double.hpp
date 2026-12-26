@@ -1,16 +1,23 @@
 #pragma once
 /*******************************************************************************
 @ name
+    cast_double.hpp
 
 @ function
-
-@ exception
+    eco::double_to_string: float/double to text.
+    eco::string_to_double: text to float/double.
 
 @ note
+    The shortest decimal of a number is computed by one of two kernels:
+    1. cast_double_zmij.hpp: Zmij, it is the default one and the faster one.
+    2. cast_double_ryu.hpp : Ryu, if the macro "eco_ryu" is defined. Define it
+       for the whole project (not in a source file), or else the same class has
+       two definitions (ODR).
+    Both give the shortest decimal that is the nearest one to the number.
 
 --------------------------------------------------------------------------------
 @ [2024-09-04] ujoy created
-
+@ [2026-12-25] ujoy add kernel Zmij, the text is written from front to back.
 
 --------------------------------------------------------------------------------
 * copyright(c) 2024 - 2027, ujoy, reserved all right.
@@ -19,10 +26,15 @@
 #include <eco/prec.hpp>
 #include <eco/type/number.hpp>
 #include <eco/cast/cast_integer.hpp>
+#ifdef eco_ryu
 #include <eco/cast/cast_double_ryu.hpp>
+#else
+#include <eco/cast/cast_double_zmij.hpp>
+#endif
 #include <eco/cast/cast_double_lemire.hpp>
 #include <cstring>
 #include <limits>
+#include <type_traits>
 
 
 eco_namespace(eco);
@@ -78,9 +90,70 @@ public:
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// Cast a float/double to text, based on the Ryu shortest round-trip decimal.
-//   float  -> f2d
-//   double -> d2d
+// The text of an exponent "[-]ddd" is looked up in one table (2.5 KB), e is in
+// [-324, 315]: 5E-324 is the min double, and 1.8E310% is the max one.
+//
+// An entry is the 4 chars as a little endian integer. The 2 high bits of an
+// ascii digit are 0, so that the highest bits of the entry are "size - 1".
+template<typename T = void>
+class exponent_text
+{
+public:
+    // write 4 chars at p, return the end of the text.
+    static eco_inline_force char* write(char* p, int32_t e)
+    {
+        const uint32_t v = DATA[e - min];
+        const uint32_t text = v & 0x3FFFFFFF;
+        memcpy(p, &text, 4);
+        return p + 1 + (v >> 30);
+    }
+
+private:
+    enum { min = -324, max = 315 };
+    static const uint32_t DATA[max - min + 1];
+
+    static constexpr uint32_t digit(int32_t v)
+    {
+        return static_cast<uint32_t>('0' + v % 10);
+    }
+    static constexpr uint32_t chars(int32_t e)
+    {
+        return (e < 0) ? '-' | (chars(-e) << 8)
+            : (e < 10) ? digit(e)
+            : (e < 100) ? digit(e / 10) | (digit(e) << 8)
+            : digit(e / 100) | (digit(e / 10) << 8) | (digit(e) << 16);
+    }
+    static constexpr uint32_t size(int32_t e)
+    {
+        return (e < 0) ? 1 + size(-e) : 1 + (e >= 10) + (e >= 100);
+    }
+    static constexpr uint32_t entry(int32_t e)
+    {
+        return chars(e) | ((size(e) - 1) << 30);
+    }
+    static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "little endian");
+};
+#define eco_exponent_10(e) \
+    entry(e),     entry(e + 1), entry(e + 2), entry(e + 3), entry(e + 4), \
+    entry(e + 5), entry(e + 6), entry(e + 7), entry(e + 8), entry(e + 9)
+#define eco_exponent_80(e) \
+    eco_exponent_10(e),      eco_exponent_10(e + 10), \
+    eco_exponent_10(e + 20), eco_exponent_10(e + 30), \
+    eco_exponent_10(e + 40), eco_exponent_10(e + 50), \
+    eco_exponent_10(e + 60), eco_exponent_10(e + 70)
+template<typename T>
+const uint32_t exponent_text<T>::DATA[max - min + 1] = {
+    eco_exponent_80(-324), eco_exponent_80(-244),
+    eco_exponent_80(-164), eco_exponent_80(-84),
+    eco_exponent_80(-4),   eco_exponent_80(76),
+    eco_exponent_80(156),  eco_exponent_80(236)
+};
+#undef eco_exponent_80
+#undef eco_exponent_10
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Cast a float/double to text, based on the shortest round-trip decimal.
 //
 // mode_e   : scientific, "1.2345E3".
 // mode_f   : fixedpoint, "1234.5"; scientific if the text is longer than 24.
@@ -107,6 +180,7 @@ public:
         : m_format(prec, mode, percent, positive, rounding)
     {
         m_format.prec = (prec > prec_max) ? int8_t(prec_max) : prec;
+        m_text[slack] = '\0';
     }
 
     inline double_to_string& format(
@@ -125,281 +199,377 @@ public:
     }
 
     // Cast a float/double to text using the configured format.
-    inline double_to_string& cast(float_t v)
+    // never inline: it is big, and the kernel needs all the registers, it is
+    // slower if it is inlined into a loop.
+    eco_inline_never double_to_string& cast(float_t value)
     {
-        const ryu_detail::decimal d = to_decimal(v);
-
-        // The text is written from back to front: [sign]number[%].
-        // The buffer is filled with '0' first, so that pushing zeros only
-        // needs to move the write position.
-        m_result.reset();
-        memset(&m_result.buff[result_t::capacity - 1 - text_max], '0', text_max);
-        if (m_format.percent)
-        {
-            m_result.push_front('%');
-        }
-
-        if (d.kind == ryu_detail::decimal_kind::nan)
-        {
-            m_result.push_front("NaN", 3);
-            return *this;
-        }
-        if (d.kind == ryu_detail::decimal_kind::infinity)
-        {
-            m_result.push_front("Infinity", 8);
-        }
-        else
-        {
-            write(d);
-        }
-
-        if (d.negative)
-        {
-            m_result.push_front('-');
-        }
-        else if (m_format.positive)
-        {
-            m_result.push_front('+');
-        }
+        (m_format.prec < 0) ? do_cast<false>(value) : cast_prec(value);
         return *this;
     }
 
-    inline const char* c_str() const { return m_result.c_str(); }
-    inline uint32_t    size () const { return m_result.size();  }
+    inline const char* c_str() const { return &m_text[slack]; }
+    inline uint32_t    size () const { return m_size; }
 
 private:
-    typedef eco::cast_detail::result result_t;
+    typedef eco::ieee_754_value<float_t> value_t;
+#ifdef eco_ryu
+    typedef typename std::conditional<sizeof(float_t) == 8,
+        eco::ryu_detail::double_to_decimal,
+        eco::ryu_detail::float_to_decimal>::type kernel_t;
+#else
+    typedef eco::zmij_detail::float_to_decimal<float_t> kernel_t;
+#endif
 
-    // Buffer: fail flag + leading zeros of push_digits (at most 8) + text (at
-    // most 26: "-1.23456789012345678E-308%") + '\0'.
-    static const uint32_t text_max = 8 + 26;
-    static_assert(result_t::capacity >= 1 + text_max + 1,
-        "result buffer is too small");
-
-    // Decimal number: m * 10^e, m has n digits.
-    struct number
+    // The digits of a decimal number: a block of 16 digits and the last one.
+    //     [lead zeros]d.ddd[zeros] * 10^e
+    // The leading zeros aren't removed: the block is written `lead` chars ahead
+    // of the text, and the text (or the slack) in front of it is overwritten.
+    // So the kernel doesn't have to normalize the digits.
+    struct digits
     {
-        uint64_t m;
-        int32_t  e;
-        int32_t  n;
-    };
+        eco::decimal_digits_16 block;
+        uint32_t last;
+        int32_t lead;           // count of the leading zeros
+        int32_t frac;           // count of the digits behind the first one
+        int32_t e;
 
-    static inline ryu_detail::decimal to_decimal(float v)
-    {
-        return ryu_detail::float_to_decimal::cast(v);
-    }
-    static inline ryu_detail::decimal to_decimal(double v)
-    {
-        return ryu_detail::double_to_decimal::cast(v);
-    }
+        // zero
+        eco_inline_force digits()
+            : block(0, 0), last(0), lead(0), frac(0), e(0)
+        {}
 
-    // Write a finite number in the format mode.
-    inline void write(const ryu_detail::decimal& d)
-    {
-        // value = m * 10^e; percent scales it by 100, zero has no scale.
-        number sci;
-        sci.m = d.mantissa;
-        sci.e = d.exponent + ((m_format.percent && d.mantissa != 0) ? 2 : 0);
-        sci.n = static_cast<int32_t>(eco::decimal_digits(d.mantissa));
-
-        bool   fixed = false;
-        number fix = sci;
-        if (m_format.mode != double_format::mode_e)
+        // (h * 10^9 + l * 10 + last) * 10^(e - 16): h, l in [0, 10^8), and it
+        // isn't zero. Zero isn't checked here, because the compiler would
+        // branch on "last", which is unpredictable.
+        eco_inline_force digits(
+            uint32_t h, uint32_t l, uint32_t last, int32_t e)
+            : block(h, l), last(last)
         {
-            round_f(fix);
-            // mode_f: fixedpoint if the whole text is not too long.
-            // mode_g: fixedpoint if it is not longer than scientific.
-            int32_t limit = double_format::fixed_size_max - m_result.size()
-                - (d.negative || m_format.positive);
-            if (m_format.mode == double_format::mode_g)
+            const uint32_t mask = block.nonzero()
+                | (static_cast<uint32_t>(last != 0) << 16);
+            // the lowest bit is the first digit, the highest one is the last.
+            this->lead = static_cast<int32_t>(eco::log2ll(mask & (0 - mask)));
+            this->frac = static_cast<int32_t>(eco::log2ll(mask)) - this->lead;
+            this->e = e - this->lead;
+        }
+
+        // store the last digit behind the block.
+        eco_inline_force void store_last(char* p) const
+        {
+            *p = static_cast<char>('0' + last);
+        }
+
+        // m * 10^e: m has 17 digits at most.
+        static eco_inline_force digits make(uint64_t m, int32_t e)
+        {
+            if (m < 100000000)
             {
-                round_e(sci);
-                limit = size_e(sci);
+                if (eco_unlikely(m == 0)) { return digits(); }
+                return digits(static_cast<uint32_t>(m), 0, 0, e + 7);
             }
-            fixed = (size_f(fix) <= limit);
+            const uint64_t q = m / 10;
+            return make(q, static_cast<uint32_t>(m - q * 10), e);
+        }
+        // (q * 10 + last) * 10^e
+        static eco_inline_force digits make(
+            uint64_t q, uint32_t last, int32_t e)
+        {
+            const uint32_t h = static_cast<uint32_t>(q / 100000000);
+            return digits(h,
+                static_cast<uint32_t>(q - uint64_t{h} * 100000000), last,
+                e + 16);
         }
 
-        if (fixed)
+        // m * 10^e without the last n digits, they are rounded.
+        static eco_inline_force digits round(
+            uint64_t m, int32_t e, int32_t n, int8_t rounding)
         {
-            write_f(fix);
-        }
-        else
-        {
-            round_e(sci);
-            write_e(sci);
-        }
-    }
-
-private:
-    // Remove the lowest `drop` (> 0) digits of x and round the last digit.
-    inline void round(number& x, int32_t drop) const
-    {
-        uint64_t q = 0;
-        if (drop <= x.n)    // or else x is too small and rounds to zero
-        {
-            const uint64_t p = eco::pow10ll(static_cast<uint32_t>(drop));
-            q = x.m / p;
-            const uint64_t r = x.m - q * p;
+            if (n <= 0)
+            {
+                return make(m, e);
+            }
+            // m < 10^17: it is rounded to zero if n > 17.
+            const uint64_t p = eco::pow10ll(static_cast<uint32_t>(
+                n < 18 ? n : 18));
+            const uint64_t q = m / p;
+            const uint64_t r = m - q * p;
             // r > half: round up; r = half: round up or to the even digit.
             const uint64_t tie =
-                (m_format.rounding == double_format::round_half_up)
-                ? 1 : (q & 1);
-            q += (r + tie > p / 2);
+                (rounding == double_format::round_half_up) ? 1 : (q & 1);
+            return make(q + (r + tie > p / 2), e + n);
         }
-        x.m = q;
-        x.e += drop;
-        x.n = static_cast<int32_t>(eco::decimal_digits(q));
+    };
+
+#ifdef eco_ryu
+    // Get the shortest decimal of a finite number.
+    static eco_inline_force eco::cast_detail::decimal shortest(
+        float_t value, const value_t&)
+    {
+        return kernel_t::cast(value);
     }
 
-    // Scientific: keep `prec` digits after the decimal point.
-    inline void round_e(number& x) const
+    // Get the shortest digits of a finite number * 10^scale.
+    static eco_inline_force digits split(
+        float_t value, const value_t&, int32_t scale)
     {
-        const int32_t keep = m_format.prec + 1;
-        if (m_format.prec < 0 || x.n <= keep)
+        const eco::cast_detail::decimal d = kernel_t::cast(value);
+        return digits::make(d.mantissa, d.exponent + scale);
+    }
+#else
+    // an integer is very common, and it doesn't need the kernel (Ryu checks it
+    // by itself).
+    static eco_inline_force bool integer(const value_t& v, uint64_t& n)
+    {
+        return eco::cast_detail::small_integer<float_t>(
+            v.f, static_cast<uint32_t>(v.e), n);
+    }
+
+    static eco_inline_force eco::cast_detail::decimal shortest(
+        float_t value, const value_t& v)
+    {
+        uint64_t n = 0;
+        return !integer(v, n) ? kernel_t::cast(value)
+            : eco::cast_detail::decimal{
+                n, 0, false, eco::cast_detail::decimal_kind::finite };
+    }
+
+    static eco_inline_force digits split(
+        float_t, const value_t& v, int32_t scale)
+    {
+        uint64_t n = 0;
+        if (integer(v, n) && n < 100000000)
         {
-            return;
+            return digits(static_cast<uint32_t>(n), 0, 0, 7 + scale);
         }
-        round(x, x.n - keep);
-        if (x.n > keep)     // 9.99 -> 10.0 -> 1.00E1
+        if (eco_unlikely(v.zero()))
         {
-            x.m /= 10;
-            x.e += 1;
-            x.n -= 1;
+            return digits();
         }
+        // the kernel has already split the digits: 16 + 1 or 8 + 1.
+        const typename kernel_t::result r = kernel_t::shortest(v);
+        return (sizeof(float_t) == 8)
+            ? digits::make(r.integer, r.digit, r.exponent + scale)
+            : digits(static_cast<uint32_t>(r.integer), r.digit * 10000000, 0,
+                r.exponent + 8 + scale);
+    }
+#endif
+
+    // the shortest text doesn't need it, so it isn't a part of cast().
+    eco_inline_never void cast_prec(float_t value)
+    {
+        do_cast<true>(value);
     }
 
-    // Fixedpoint: keep `prec` digits after the decimal point.
-    inline void round_f(number& x) const
+    // The text is written from front to back: [sign]number[%].
+    template<bool is_prec>
+    eco_inline_force void do_cast(float_t value)
     {
-        const int32_t drop = -x.e - m_format.prec;
-        if (m_format.prec < 0 || drop <= 0)
+        const value_t v(value);
+        const bool negative = (v.s != 0);
+        char* const begin = &m_text[slack];
+        char* p = begin + (negative | (m_format.positive != 0));
+        // the sign is always written, it is in front of the text if there is
+        // none: no branch, because it may be unpredictable. '+' + 2 is '-'.
+        const char sign = static_cast<char>('+' + 2 * negative);
+        if (eco_unlikely(!v.finite()))
         {
-            return;
-        }
-        round(x, drop);
-    }
-
-private:
-    // Scientific exponent of x: d.ddd * 10^exp.
-    static inline int32_t exp_e(const number& x)
-    {
-        return x.e + x.n - 1;
-    }
-
-    // Digits after the decimal point.
-    inline int32_t frac_e(const number& x) const
-    {
-        return (m_format.prec < 0) ? (x.n - 1) : m_format.prec;
-    }
-    inline int32_t frac_f(const number& x) const
-    {
-        if (m_format.prec >= 0)
-        {
-            return m_format.prec;
-        }
-        return (x.e < 0) ? -x.e : 0;
-    }
-
-    // Text size of the number, sign and '%' are not included.
-    inline int32_t size_e(const number& x) const
-    {
-        const int32_t exp = exp_e(x);
-        const int32_t frac = frac_e(x);
-        return 1 + (frac > 0) + frac + 1 + (exp < 0) + static_cast<int32_t>(
-            eco::decimal_digits(static_cast<uint32_t>(exp < 0 ? -exp : exp)));
-    }
-    inline int32_t size_f(const number& x) const
-    {
-        const int32_t frac = frac_f(x);
-        const int32_t integer = x.n + x.e;
-        return (integer > 0 ? integer : 1) + (frac > 0) + frac;
-    }
-
-private:
-    inline void push_zeros(int32_t n)
-    {
-        m_result.pos -= static_cast<uint32_t>(n);
-    }
-
-    // Push the n digits of v. To avoid branches on the digit count, v is
-    // always written as 8 or 17 digits: the leading zeros in front of the n
-    // digits are dropped by setting the position.
-    inline void push_digits(uint64_t v, int32_t n)
-    {
-        typedef eco::integer_to_string_decimal dec;
-        char* const end = &m_result.buff[m_result.pos];
-        if (v < 100000000)
-        {
-            dec::put_8(end - 8, static_cast<uint32_t>(v));
+            p[-1] = sign;
+            p = write_special(begin, p, v.nan());
         }
         else
         {
-            const uint64_t h = v / 100000000;
-            const uint32_t t = static_cast<uint32_t>(h / 100000000);
-            dec::put_8(end - 8, static_cast<uint32_t>(v - h * 100000000));
-            dec::put_8(end - 16, static_cast<uint32_t>(h - uint64_t{t} * 100000000));
-            end[-17] = static_cast<char>('0' + t);
+            // the digits may be written over the sign.
+            char* const number = p;
+            const int32_t scale = (m_format.percent != 0) ? 2 : 0;
+            p = is_prec ? write_prec(p, shortest(value, v), scale)
+                : write(p, split(value, v, scale));
+            number[-1] = sign;
         }
-        m_result.pos -= static_cast<uint32_t>(n);
+        *p = '%';
+        p += (m_format.percent != 0);
+        *p = '\0';
+        m_size = static_cast<uint32_t>(p - begin);
     }
 
-    // Scientific: d[.ddd]E[-]exp
-    inline void write_e(const number& x)
+    static inline char* write_special(char* begin, char* p, bool nan)
     {
-        const int32_t  exp = exp_e(x);
-        const uint32_t abs = static_cast<uint32_t>(exp < 0 ? -exp : exp);
-        // The exponent is always written as 4 digits and '-', the size of
-        // the exponent and its sign decide how many chars are kept: no branch.
-        const uint32_t pos = m_result.pos - (1 + (abs >= 10) + (abs >= 100));
-        eco::integer_to_string_decimal::put_4(
-            &m_result.buff[m_result.pos - 4], abs);
-        m_result.buff[pos - 1] = '-';
-        m_result.pos = pos - (exp < 0);
-        m_result.push_front('E');
-
-        const int32_t frac = frac_e(x);
-        push_zeros(frac - (x.n - 1));
-        push_digits(x.m, x.n);
-        if (frac > 0)
+        if (nan)                // no sign
         {
-            m_result.edot();
+            memcpy(begin, "NaN", 3);
+            return begin + 3;
         }
+        memcpy(p, "Infinity", 8);
+        return p + 8;
     }
 
-    // Fixedpoint: ddd[.ddd]
-    inline void write_f(const number& x)
+    // Write all the digits of a finite number, return the end of the text.
+    eco_inline_force char* write(char* p, const digits& d) const
     {
-        const int32_t frac = frac_f(x);
-        const int32_t integer = x.n + x.e;
-        if (x.e >= 0)           // 12300[.00]
+        if (m_format.mode != double_format::mode_e)
         {
-            if (frac > 0)
+            if (static_cast<uint32_t>(d.e) < static_cast<uint32_t>(d.frac))
             {
-                push_zeros(frac);
-                m_result.push_front('.');
+                // 12.3: it is always shorter than scientific, and the point is
+                // always in the block.
+                return write_point(p, d, d.frac);
             }
-            push_zeros(x.e);
-            push_digits(x.m, x.n);
+            if (fixed(p, d))
+            {
+                return (d.e < 0)
+                    ? write_small(p, d, d.frac - d.e) : write_integer(p, d);
+            }
         }
-        else if (integer > 0)   // 12.3[00]
+        return write_e(p, d, d.frac);
+    }
+
+    // Is the number (e < 0 or an integer) written in fixedpoint?
+    // mode_f: if the whole text is not too long.
+    // mode_g: if it is not longer than scientific, that is size_f <= size_e:
+    //     0.0012: 2 + frac - e <= 1 + (frac > 0) + frac + 3 + (e <= -10)
+    //     1200  : 1 + e        <= 1 + (frac > 0) + frac + 2 + (e >= 10)
+    eco_inline_force bool fixed(const char* p, const digits& d) const
+    {
+        if (m_format.mode != double_format::mode_g)
         {
-            push_zeros(frac + x.e);
-            push_digits(x.m, x.n);
-            m_result.fdot(static_cast<uint32_t>(integer));
+            return (d.e < 0 ? 2 + d.frac - d.e : 1 + d.e) <= fixed_max(p);
         }
-        else                    // 0.00123[00]
-        {
-            push_zeros(frac + x.e);
-            push_digits(x.m, x.n);
-            push_zeros(-integer);
-            m_result.push_front('.');
-            m_result.push_front('0');
-        }
+        // most of the random numbers are out of range: only one branch.
+        const int32_t point = (d.frac > 0);
+        return static_cast<uint32_t>(d.e + 3) <= 23 && ((d.e < 0)
+            ? -d.e <= 2 + point
+            : d.e <= 2 + point + d.frac + (d.e >= 10));
+    }
+    // the max size of a fixedpoint number without the sign and '%'.
+    inline int32_t fixed_max(const char* p) const
+    {
+        return double_format::fixed_size_max - (m_format.percent != 0)
+            - static_cast<int32_t>(p - c_str());
     }
 
 private:
-    eco::double_format          m_format;
-    eco::cast_detail::result    m_result;
+    // Scientific: d[.ddd]E[-]exp
+    static eco_inline_force char* write_e(
+        char* p, const digits& d, int32_t frac)
+    {
+        char* const q = p + 1 - d.lead;
+        d.block.store(q);
+        d.store_last(q + 16);
+        p[0] = p[1];
+        p[1] = '.';
+        p += 1 + (frac > 0) + frac;
+        p[0] = 'E';
+        return exponent_text<>::write(p + 1, d.e);
+    }
+
+    // Fixedpoint: 0.00ddd, frac: count of the digits behind the point.
+    static eco_inline_force char* write_small(
+        char* p, const digits& d, int32_t frac)
+    {
+        memset(p, '0', fixed_size);
+        char* const q = p + 1 - d.e - d.lead;
+        d.block.store(q);
+        d.store_last(q + 16);
+        p[1] = '.';
+        return p + 2 + frac;
+    }
+
+    // Fixedpoint: ddd000
+    static eco_inline_force char* write_integer(char* p, const digits& d)
+    {
+        memset(p, '0', fixed_size);
+        char* const q = p - d.lead;
+        d.block.store(q);
+        d.store_last(q + 16);
+        return p + 1 + d.e;
+    }
+
+    // Fixedpoint: dd.ddd, frac: count of the digits behind the first one.
+    // The point must be in the block or next to it: e + lead < 16.
+    static eco_inline_force char* write_point(
+        char* p, const digits& d, int32_t frac)
+    {
+        char* const q = p - d.lead;
+        d.block.store_split(q, static_cast<uint32_t>(d.e + 1 + d.lead));
+        d.store_last(q + 17);
+        p[1 + d.e] = '.';
+        return p + 2 + frac;
+    }
+
+private:
+    // Write a finite number * 10^scale with `prec` digits after the decimal
+    // point: the number is rounded before its digits are computed.
+    eco_inline_force char* write_prec(
+        char* p, const eco::cast_detail::decimal& d, int32_t scale) const
+    {
+        const int32_t prec = m_format.prec;
+        const int32_t e = d.exponent + scale;
+        // e >= 24: it has more than 24 digits, that is always too long.
+        if (m_format.mode != double_format::mode_e
+            && e < double_format::fixed_size_max)
+        {
+            const digits f = digits::round(
+                d.mantissa, e, -e - prec, m_format.rounding);
+            const int32_t size = (f.e > 0 ? f.e : 0) + 1 + (prec > 0) + prec;
+            if (size <= (m_format.mode == double_format::mode_f
+                ? fixed_max(p) : size_e(round_e(d, e).e, prec)))
+            {
+                return write_fixed(p, f, prec);
+            }
+        }
+        memset(p, '0', fixed_size);
+        return write_e(p, round_e(d, e), prec);
+    }
+
+    // round to 1 + prec digits.
+    eco_inline_force digits round_e(
+        const eco::cast_detail::decimal& d, int32_t e) const
+    {
+        const int32_t size =
+            static_cast<int32_t>(eco::decimal_digits(d.mantissa));
+        return digits::round(d.mantissa, e, size - 1 - m_format.prec,
+            m_format.rounding);
+    }
+    // the text size of a scientific number without the sign and '%'.
+    static inline int32_t size_e(int32_t e, int32_t frac)
+    {
+        const int32_t abs = (e < 0) ? -e : e;
+        return 1 + (frac > 0) + frac
+            + 1 + (e < 0) + 1 + (abs >= 10) + (abs >= 100);
+    }
+
+    // Fixedpoint with `prec` digits after the decimal point.
+    static eco_inline_force char* write_fixed(
+        char* p, const digits& d, int32_t prec)
+    {
+        if (d.e < 0)            // 0.0012[00]
+        {
+            return write_small(p, d, prec);
+        }
+        char* const end = p + 1 + d.e + (prec > 0) + prec;
+        if (d.e + d.lead < 16)  // 12.3[00]
+        {
+            memset(p, '0', fixed_size);
+            write_point(p, d, 0);
+        }
+        else                    // 12300[.00]
+        {
+            write_integer(p, d);
+            p[1 + d.e] = '.';
+        }
+        return end;
+    }
+
+private:
+    // The longest text has 26 chars: "-1.23456789012345678E-308%", and the
+    // longest fixedpoint one has 25. But the digits are written as a block of
+    // 17 chars: it begins `lead` (<= 16) chars in front of the text, and it
+    // ends at 1 + 24 + 17 in "0.000[digits]".
+    enum { slack = 16, fixed_size = 32, capacity = slack + 48 };
+    static_assert(int(double_format::fixed_size_max) <= 24, "text is too long");
+
+    eco::double_format  m_format;
+    uint32_t            m_size = 0;
+    char                m_text[capacity];   // [slack]text
 };
 
 

@@ -1,15 +1,17 @@
 /*******************************************************************************
 @ name
-    test_cast_perf.cpp
+    perf_cast.cpp
 
 @ function
     Performance comparison of the cast: eco against libc, the standard
-    library, and the code that the algorithms come from (the vendored
-    upstream ryu, ryu_64 and fast_float).
+    library, and the code that the algorithms come from (test/3rd: ryu, zmij,
+    ryu_64 and fast_float).
     integer_to_string : std::to_chars, snprintf, std::to_string.
     string_to_integer : std::from_chars, strtoll.
-    double_to_string  : upstream ryu d2s/f2s, ryu_64 Dtoa, snprintf.
-    ryu_core          : upstream ryu d2d/f2d (the cost of the migration).
+    double_to_string  : upstream zmij, upstream ryu d2s/f2s, ryu_64 Dtoa,
+                        snprintf.
+    ryu_core          : upstream ryu d2d/f2d (the cost of the migration), and
+                        the kernel zmij against upstream zmij.
     string_to_double  : fast_float, strtod, ryu_64 Strtod.
 
 @ note
@@ -27,17 +29,20 @@
 *******************************************************************************/
 #include <eco/cast/cast_integer.hpp>
 #include <eco/cast/cast_double.hpp>
+#include <eco/cast/cast_double_ryu.hpp>
+#include <eco/cast/cast_double_zmij.hpp>
 #include <charconv>
 #include <cinttypes>
 #include <cmath>
-#include "cast_test.hpp"
+#include "../perf_test.hpp"
 #include "fast_float/fast_float.h"
 #include "ryu/ryu_ref.h"
-#include "ryu_64.h"
+#include "ryu_64/ryu_64.h"
+#include "zmij/zmij.h"
 
-using cast_test::consume;
-using cast_test::measure;
-using cast_test::report;
+using perf_test::consume;
+using perf_test::measure;
+using perf_test::report;
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -337,6 +342,11 @@ TEST_F(cast_perf, double_to_string)
         {
             return static_cast<size_t>(d2s_buffered_n(v, buffer));
         };
+        const auto zmij_write = [&](double v)
+        {
+            return static_cast<size_t>(
+                zmij::write(buffer, sizeof(buffer), v) - buffer);
+        };
         const auto ryu_64 = [&](double v)
         {
             return static_cast<size_t>(ryu::Dtoa(buffer, v) - buffer);
@@ -358,6 +368,7 @@ TEST_F(cast_perf, double_to_string)
         report(names[kind], {
             { "eco", run(data, eco_e) },
             { "eco mode_g", run(data, eco_g) },
+            { "zmij", run(data, zmij_write) },
             { "ryu", run(data, upstream) },
             { "ryu_64", run(data, ryu_64) },
             { "snprintf", run(data, libc_snprintf) } });
@@ -380,6 +391,11 @@ TEST_F(cast_perf, double_to_string)
     {
         return static_cast<size_t>(f2s_buffered_n(v, buffer));
     };
+    const auto zmij_write = [&](float v)
+    {
+        return static_cast<size_t>(
+            zmij::write(buffer, sizeof(buffer), v) - buffer);
+    };
     const auto libc_snprintf = [&](float v)
     {
         return static_cast<size_t>(
@@ -389,6 +405,7 @@ TEST_F(cast_perf, double_to_string)
     report("float random -> text", {
         { "eco", run(data, eco_e) },
         { "eco mode_g", run(data, eco_g) },
+        { "zmij", run(data, zmij_write) },
         { "ryu", run(data, upstream) },
         { "snprintf", run(data, libc_snprintf) } });
 }
@@ -424,10 +441,25 @@ TEST_F(cast_perf, ryu_core)
                 &mantissa, &exponent);
             return mantissa + static_cast<uint64_t>(exponent);
         };
+        const auto eco_zmij = [](uint64_t b)
+        {
+            const auto r = eco::zmij_detail::float_to_decimal<double>::cast(
+                cast_test::double_of(b));
+            return r.mantissa + static_cast<uint64_t>(r.exponent);
+        };
+        const auto upstream_zmij = [](uint64_t b)
+        {
+            const auto r = zmij::detail::to_decimal(cast_test::double_of(b));
+            return static_cast<uint64_t>(r.sig)
+                + static_cast<uint64_t>(r.exp);
+        };
         EXPECT_EQ(sum(data, upstream), sum(data, eco_d2d));
+        EXPECT_EQ(sum(data, upstream_zmij), sum(data, eco_zmij));
         report(names[kind], {
-            { "eco", run(data, eco_d2d) },
-            { "ryu", run(data, upstream) } });
+            { "eco ryu", run(data, eco_d2d) },
+            { "ryu", run(data, upstream) },
+            { "eco zmij", run(data, eco_zmij) },
+            { "zmij", run(data, upstream_zmij) } });
     }
 
     std::vector<uint32_t> data;
@@ -448,10 +480,24 @@ TEST_F(cast_perf, ryu_core)
         ryu_ref_f2d(b & 0x7FFFFF, (b >> 23) & 0xFF, &mantissa, &exponent);
         return mantissa + static_cast<uint32_t>(exponent);
     };
+    const auto eco_zmij = [](uint32_t b)
+    {
+        const auto r = eco::zmij_detail::float_to_decimal<float>::cast(
+            cast_test::float_of(b));
+        return r.mantissa + static_cast<uint64_t>(r.exponent);
+    };
+    const auto upstream_zmij = [](uint32_t b)
+    {
+        const auto r = zmij::detail::to_decimal(cast_test::float_of(b));
+        return static_cast<uint64_t>(r.sig) + static_cast<uint64_t>(r.exp);
+    };
     EXPECT_EQ(sum(data, upstream), sum(data, eco_f2d));
+    EXPECT_EQ(sum(data, upstream_zmij), sum(data, eco_zmij));
     report("f2d random", {
-        { "eco", run(data, eco_f2d) },
-        { "ryu", run(data, upstream) } });
+        { "eco ryu", run(data, eco_f2d) },
+        { "ryu", run(data, upstream) },
+        { "eco zmij", run(data, eco_zmij) },
+        { "zmij", run(data, upstream_zmij) } });
 }
 
 

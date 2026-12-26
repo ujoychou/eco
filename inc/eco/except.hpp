@@ -20,7 +20,6 @@
 #include <eco/string/string_input.hpp>
 #include <eco/export/api.hpp>
 #include <eco/log.hpp>
-#include <stdarg.h>
 #include <thread>
 
 
@@ -54,7 +53,9 @@ private:
 
 
 ////////////////////////////////////////////////////////////////////////////////
-class except : public eco::stream_t<except>
+class except
+    : public eco::stream_t<except>
+    , public eco::format_t<except>
 {
 protected:
     eco::except_data* m_data = 0;
@@ -142,11 +143,6 @@ public:
     inline except& append(const char* str, uint32_t size)
     {
         logs().info.append(str, size);
-        return rthis();
-    }
-
-    inline except& format(const char* format, ...)
-    {
         return rthis();
     }
 };

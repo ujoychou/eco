@@ -63,81 +63,98 @@ public:
 	inline actual_t& operator<<(bool v)
 	{
 		const char* str = eco::cast(v, eco::bool_format_01);
-		return rthis().append(str[0], 1);
+		rthis().append(str[0], 1);
+		return rthis();
 	}
 	inline actual_t& operator<<(char v)
 	{
-		return rthis().append(v, 1);
+		rthis().append(v, 1);
+		return rthis();
 	}
 	inline actual_t& operator<<(int8_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(uint8_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(int16_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(uint16_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(int32_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(uint32_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(int64_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(uint64_t v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(float v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(double v)
 	{
 		eco::c_str str(v);
-		return rthis().append(str.value(), str.size());
+		rthis().append(str.value(), str.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(const char* v)
 	{
-		return rthis().append(v, (uint32_t)strlen(v));
+		rthis().append(v, (uint32_t)strlen(v));
+		return rthis();
 	}
 	inline actual_t& operator<<(const eco::string_view& v)
 	{
-		return rthis().append(v.c_str(), v.size());
+		rthis().append(v.c_str(), v.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(const eco::c_str& v)
 	{
-		return rthis().append(v.value(), v.size());
+		rthis().append(v.value(), v.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(const eco::string_c& v)
 	{
-		return rthis().append(v.c_str(), v.size());
+		rthis().append(v.c_str(), v.size());
+		return rthis();
 	}
 	inline actual_t& operator<<(const std::string& v)
 	{
-		return rthis().append(v.c_str(), v.size());
+		rthis().append(v.c_str(), v.size());
+		return rthis();
 	}
 
 public:
